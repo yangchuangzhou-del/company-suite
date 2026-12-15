@@ -1,0 +1,41 @@
+# Secrets & Author Keygen (NEVER distribute or commit)
+keys/
+*.pem
+*.lic
+.trial_state.dat
+.secrets.dpapi
+.env
+
+# Build outputs & caches
+dist/
+build/
+obf_build/
+plugins/aliexpress/
+vendor/
+*.spec
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.c
+*.obj
+*.lib
+*.exp
+erp-boot/target/
+erp-boot/dist/
+erp-boot/src/main/resources/static/
+erp-web/node_modules/
+erp-web/dist/
+frontend/node_modules/
+frontend/dist/
+
+# Runtime data & logs
+data/
+data_test/
+backups/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.log
+server-deploy/data/

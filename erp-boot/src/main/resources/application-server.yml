@@ -1,0 +1,11 @@
+spring:
+  redis:
+    host: ${ERP_REDIS_HOST:127.0.0.1}
+    port: ${ERP_REDIS_PORT:6379}
+    password: ${ERP_REDIS_PASSWORD:}
+
+erp:
+  cache:
+    type: ${ERP_CACHE_TYPE:redis}
+  swagger:
+    enabled: false

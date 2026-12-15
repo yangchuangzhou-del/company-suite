@@ -1,0 +1,19 @@
+{$SITE_ADDRESS::80} {
+    encode gzip zstd
+    reverse_proxy ae-gateway:8000 {
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Host {host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}
+
+{$AE_SITE_ADDRESS:dev-ae.local:80} {
+    encode gzip zstd
+    reverse_proxy {$AE_UPSTREAM:host.docker.internal:8001} {
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Host {host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

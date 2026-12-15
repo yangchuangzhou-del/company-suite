@@ -1,0 +1,117 @@
+services:
+  mariadb:
+    image: mariadb:10.11
+    container_name: cs-mariadb
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --innodb-buffer-pool-size=512M
+      - --innodb-flush-log-at-trx-commit=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --expire-logs-days=14
+      - --max-connections=150
+    volumes:
+      - ./data/mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: cs-redis
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
+    volumes:
+      - ./data/redis:/data
+
+  erp-boot:
+    build:
+      context: ..
+      dockerfile: server-deploy/Dockerfile.erp
+    container_name: cs-erp-boot
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: server
+      ERP_PORT: 9999
+      ERP_BIND_HOST: 0.0.0.0
+      ERP_CACHE_TYPE: redis
+      ERP_REDIS_HOST: redis
+      ERP_REDIS_PORT: 6379
+      ERP_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      ERP_DB_URL: jdbc:mysql://mariadb:3306/jsh_erp?useUnicode=true&characterEncoding=utf8&useCursorFetch=true&defaultFetchSize=500&allowMultiQueries=true&rewriteBatchedStatements=true&useSSL=false&serverTimezone=Asia/Shanghai
+      ERP_DB_USER: root
+      ERP_DB_PASSWORD: ${DB_ROOT_PASSWORD}
+      ERP_DATA_DIR: /app/data/erp
+      ERP_INTERNAL_SECRET: ${INTERNAL_SECRET}
+      ERP_SWAGGER_ENABLED: "false"
+      ERP_TENANT_SELF_REGISTER: "false"
+      ERP_TENANT_MAX_USERS: ${ERP_TENANT_MAX_USERS:-15}
+      CLASSFINAL_PASSWORD: ${CLASSFINAL_PASSWORD:-CompanySuite2026!Secret}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data/erp:/app/data/erp
+
+  ae-gateway:
+    build:
+      context: ..
+      dockerfile: server-deploy/Dockerfile.gateway
+    container_name: cs-gateway
+    restart: unless-stopped
+    depends_on:
+      - erp-boot
+    environment:
+      APP_ENV: ${APP_ENV:-prd}
+      APP_MODE: server
+      CS_DEV_DOMAIN: ${CS_DEV_DOMAIN:-dev-suite.local}
+      CS_PRD_DOMAIN: ${CS_PRD_DOMAIN:-prd-suite.example.com}
+      AE_DEV_DOMAIN: ${AE_DEV_DOMAIN:-dev-ae.local}
+      AE_PRD_DOMAIN: ${AE_PRD_DOMAIN:-prd-ae.example.com}
+      AE_DB_TYPE: mysql
+      AE_DB_HOST: mariadb
+      AE_DB_PORT: 3306
+      AE_DB_USER: root
+      AE_DB_PASSWORD: ${DB_ROOT_PASSWORD}
+      AE_DB_NAME: aliexpress_erp
+      ERP_DB_NAME: jsh_erp
+      ERP_PORT: 9999
+      ERP_BASE_URL: http://erp-boot:9999/jshERP-boot
+      ERP_INTERNAL_SECRET: ${INTERNAL_SECRET}
+      AE_AUTH_REQUIRED: "1"
+      AE_LICENSE_MODE: ${AE_LICENSE_MODE:-off}
+      AE_PLUGIN_ENABLED: ${AE_PLUGIN_ENABLED:-1}
+      AE_HOST_APP: company-suite
+      AE_ENABLE_DOCS: "0"
+      COMPANY_SUITE_DATA_DIR: /app/storage
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data/storage:/app/storage
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: cs-caddy
+    restart: unless-stopped
+    depends_on:
+      - ae-gateway
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      AE_SITE_ADDRESS: ${AE_SITE_ADDRESS:-dev-ae.local:80}
+      AE_UPSTREAM: ${AE_UPSTREAM:-host.docker.internal:8001}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy_data:/data
+      - ./data/caddy_config:/config

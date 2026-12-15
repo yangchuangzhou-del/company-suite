@@ -1,0 +1,66 @@
+# 服务端口与绑定地址
+server:
+  port: ${ERP_PORT:9999}
+  address: ${ERP_BIND_HOST:127.0.0.1}
+  servlet:
+    session:
+      timeout: 36000
+    context-path: /jshERP-boot
+  tomcat:
+    basedir: ${ERP_DATA_DIR:./data/erp}/tmp/tomcat
+  error:
+    include-stacktrace: never
+    include-exception: false
+
+spring:
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:desktop}
+  datasource:
+    url: ${ERP_DB_URL:jdbc:mysql://127.0.0.1:3306/jsh_erp?useUnicode=true&characterEncoding=utf8&useCursorFetch=true&defaultFetchSize=500&allowMultiQueries=true&rewriteBatchedStatements=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: ${ERP_DB_USER:root}
+    password: ${ERP_DB_PASSWORD:123456}
+  servlet:
+    multipart:
+      max-file-size: 10485760
+      max-request-size: 10485760
+
+mybatis-plus:
+  mapper-locations: classpath:./mapper_xml/*.xml
+
+manage:
+  roleId: 10
+
+tenant:
+  userNumLimit: 1000000
+  tryDayLimit: 3000
+
+plugin:
+  runMode: prod
+  pluginPath: ${ERP_DATA_DIR:./data/erp}/plugins
+  pluginConfigFilePath: ${ERP_DATA_DIR:./data/erp}/pluginConfig
+
+file:
+  uploadType: 1
+  path: ${ERP_DATA_DIR:./data/erp}/upload
+  exportTmp: ${ERP_DATA_DIR:./data/erp}/export
+
+erp:
+  cache:
+    type: ${ERP_CACHE_TYPE:memory}
+  swagger:
+    enabled: ${ERP_SWAGGER_ENABLED:false}
+  tenant:
+    self-register:
+      enabled: ${ERP_TENANT_SELF_REGISTER:false}
+    max-users: ${ERP_TENANT_MAX_USERS:15}
+    type: ${ERP_TENANT_TYPE:1}
+    expire-time: ${ERP_TENANT_EXPIRE_TIME:2099-12-31 23:59:59}
+  internal:
+    secret: ${ERP_INTERNAL_SECRET:}
+  security:
+    max-page-size: ${ERP_MAX_PAGE_SIZE:200}
+    hide-user-enum: ${ERP_HIDE_USER_ENUM:true}
+    login-max-failures: ${ERP_LOGIN_MAX_FAILURES:5}
+    login-lock-minutes: ${ERP_LOGIN_LOCK_MINUTES:15}
+    rate-limit-per-10s: ${ERP_RATE_LIMIT_PER_10S:180}

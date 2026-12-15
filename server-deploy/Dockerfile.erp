@@ -1,0 +1,5 @@
+FROM eclipse-temurin:8-jre-jammy
+WORKDIR /app
+COPY erp-boot/target/jshERP-encrypted.jar /app/jshERP-encrypted.jar
+ENV JAVA_OPTS="-Xms256m -Xmx768m -XX:+UseG1GC"
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -Dlogs.home=/app/data/erp/logs \"-javaagent:/app/jshERP-encrypted.jar=-pwd ${CLASSFINAL_PASSWORD}\" -jar /app/jshERP-encrypted.jar"]
