@@ -24,17 +24,66 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+def _apply_build_profile():
+    """Load bundled build_profile.json (created by build_desktop.py --env dev|prd) before resolving env/paths."""
+    candidates = []
+    if hasattr(sys, "_MEIPASS"):
+        candidates.append(Path(sys._MEIPASS).resolve() / "build_profile.json")
+    if getattr(sys, "frozen", False):
+        exe_parent = Path(sys.executable).resolve().parent
+        candidates.append(exe_parent / "build_profile.json")
+        candidates.append(exe_parent / "_internal" / "build_profile.json")
+    candidates.append(Path(__file__).resolve().parent / "build_profile.json")
+    for pf in candidates:
+        if pf.exists():
+            try:
+                cfg = json.loads(pf.read_text(encoding="utf-8"))
+                if isinstance(cfg, dict):
+                    if cfg.get("app_env") in ("dev", "prd"):
+                        os.environ.setdefault("APP_ENV", cfg["app_env"])
+                    if cfg.get("data_dir_name"):
+                        os.environ.setdefault("CS_DATA_DIR_NAME", str(cfg["data_dir_name"]).strip())
+                    if cfg.get("cs_public_url"):
+                        os.environ.setdefault("CS_PUBLIC_URL", str(cfg["cs_public_url"]).strip())
+                    if cfg.get("ae_public_url"):
+                        os.environ.setdefault("AE_PUBLIC_URL", str(cfg["ae_public_url"]).strip())
+                break
+            except Exception:
+                pass
+
+
+_apply_build_profile()
 os.environ["AE_DESKTOP_MODE"] = "1"
 os.environ.setdefault("APP_MODE", "desktop")
 os.environ.setdefault("APP_ENV", "prd")
+
+
+def _resolve_user_data_dir() -> Path:
+    override = (
+        os.environ.get("COMPANY_SUITE_DATA_DIR", "").strip()
+        or os.environ.get("AE_DATA_DIR", "").strip()
+    )
+    if override:
+        target = Path(override).expanduser().resolve()
+    else:
+        _app_base = Path(os.environ.get("APPDATA", Path.home())) if os.name == "nt" else Path.home()
+        folder = os.environ.get("CS_DATA_DIR_NAME", "").strip() or (
+            "CompanySuite-dev" if os.environ.get("APP_ENV", "prd").strip().lower() == "dev" else "CompanySuite"
+        )
+        target = (_app_base / folder).resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+USER_DATA_DIR = _resolve_user_data_dir()
+os.environ.setdefault("COMPANY_SUITE_DATA_DIR", str(USER_DATA_DIR))
 
 
 def _ensure_stdio_streams():
     if sys.stdout is not None and sys.stderr is not None:
         return
     try:
-        base = Path(os.environ.get("APPDATA", Path.home())) if os.name == "nt" else Path.home()
-        log_dir = base / "CompanySuite" / "logs"
+        log_dir = USER_DATA_DIR / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         log_file = open(log_dir / "desktop.log", "w", encoding="utf-8", buffering=1)
     except Exception:
@@ -57,17 +106,6 @@ elif getattr(sys, "frozen", False):
     RESOURCE_DIR = Path(sys.executable).resolve().parent
 else:
     RESOURCE_DIR = BASE_DIR
-
-_data_override = (
-    os.environ.get("COMPANY_SUITE_DATA_DIR", "").strip()
-    or os.environ.get("AE_DATA_DIR", "").strip()
-)
-if _data_override:
-    USER_DATA_DIR = Path(_data_override).expanduser().resolve()
-else:
-    _app_base = Path(os.environ.get("APPDATA", Path.home())) if os.name == "nt" else Path.home()
-    USER_DATA_DIR = (_app_base / "CompanySuite").resolve()
-USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 APP_DISPLAY_NAME = "景芯智ERP 企业进销存与跨境财务一体平台"
 WEBVIEW2_CLIENT_GUID = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
@@ -93,7 +131,8 @@ def acquire_single_instance_mutex() -> bool:
         return True
     try:
         kernel32 = ctypes.windll.kernel32
-        handle = kernel32.CreateMutexW(None, False, "Local\\CompanySuite_Desktop_SingleInstance")
+        env_tag = os.environ.get("APP_ENV", "prd").strip().lower() or "prd"
+        handle = kernel32.CreateMutexW(None, False, f"Local\\CompanySuite_Desktop_{env_tag}_SingleInstance")
         last_err = kernel32.GetLastError()
         _SINGLE_INSTANCE_MUTEX = handle
         if last_err == 183:
@@ -794,9 +833,10 @@ def main():
 
                 from backend.backup_mgr import get_lan_ips
                 lan_ips = get_lan_ips()
-                local_erp_url = f"http://127.0.0.1:{gw_port}/jshERP-boot/"
-                local_ae_url = f"http://127.0.0.1:{gw_port}/ae/"
-                ip_erp_urls = [f"http://{ip}:{gw_port}/jshERP-boot/" for ip in lan_ips]
+                env_prefix = f"/{APP_ENV}"
+                local_erp_url = f"http://127.0.0.1:{gw_port}{env_prefix}/jshERP-boot/"
+                local_ae_url = f"http://127.0.0.1:{gw_port}{env_prefix}/ae/"
+                ip_erp_urls = [f"http://{ip}:{gw_port}{env_prefix}/jshERP-boot/" for ip in lan_ips]
 
                 state["erp_url"] = local_erp_url
                 state["ae_url"] = local_ae_url

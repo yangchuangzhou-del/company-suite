@@ -38,7 +38,10 @@ def get_user_data_dir() -> Path:
         target = Path(override).expanduser().resolve()
     elif is_packaged():
         base = Path(os.environ.get("APPDATA", Path.home())) if os.name == "nt" else Path.home()
-        target = (base / "CompanySuite").resolve()
+        folder = os.environ.get("CS_DATA_DIR_NAME", "").strip() or (
+            "CompanySuite-dev" if get_app_env() == "dev" else "CompanySuite"
+        )
+        target = (base / folder).resolve()
     else:
         target = Path(__file__).resolve().parent.parent
     target.mkdir(parents=True, exist_ok=True)
@@ -80,6 +83,7 @@ def get_mdns_hostname_domain() -> str:
 
 # Unified domain routing (desktop = 127.0.0.1 loopback + LAN IPs; server prd = cloud HTTPS domains)
 APP_ENV: str = get_app_env()
+ENV_PREFIX: str = f"/{APP_ENV}"
 _is_desktop_runtime = get_app_mode() == "desktop"
 _default_scheme = "http" if (_is_desktop_runtime or APP_ENV != "prd") else "https"
 _mdns_domain: str = get_mdns_hostname_domain()
@@ -93,7 +97,7 @@ CS_DOMAIN: str = (
 )
 CS_PUBLIC_URL: str = (
     os.environ.get("CS_PUBLIC_URL", "").strip().rstrip("/")
-    or f"{_default_scheme}://{CS_DOMAIN}"
+    or f"{_default_scheme}://{CS_DOMAIN}{ENV_PREFIX}"
 )
 
 AE_DEV_DOMAIN: str = os.environ.get("AE_DEV_DOMAIN", _mdns_domain).strip() or _mdns_domain
@@ -103,8 +107,8 @@ AE_DOMAIN: str = (
     os.environ.get("AE_DOMAIN", "").strip()
     or (AE_PRD_DOMAIN if APP_ENV == "prd" else AE_DEV_DOMAIN)
 )
-_default_dev_ae_url = f"http://{AE_DEV_DOMAIN}/ae/" if AE_DEV_DOMAIN == CS_DEV_DOMAIN else f"http://{AE_DEV_DOMAIN}"
-_default_prd_ae_url = f"http://{AE_PRD_DOMAIN}/ae" if _is_desktop_runtime else f"{_default_scheme}://{AE_PRD_DOMAIN}"
+_default_dev_ae_url = f"http://{AE_DEV_DOMAIN}{ENV_PREFIX}/ae" if AE_DEV_DOMAIN == CS_DEV_DOMAIN else f"http://{AE_DEV_DOMAIN}{ENV_PREFIX}"
+_default_prd_ae_url = f"http://{AE_PRD_DOMAIN}{ENV_PREFIX}/ae" if _is_desktop_runtime else f"{_default_scheme}://{AE_PRD_DOMAIN}{ENV_PREFIX}"
 AE_PUBLIC_URL: str = (
     os.environ.get("AE_PUBLIC_URL", "").strip().rstrip("/")
     or (_default_prd_ae_url if APP_ENV == "prd" else _default_dev_ae_url.rstrip("/"))

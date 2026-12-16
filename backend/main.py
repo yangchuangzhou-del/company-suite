@@ -48,6 +48,7 @@ from backend.host_config import (
     BACKUPS_DIR,
     CS_DOMAIN,
     CS_PUBLIC_URL,
+    ENV_PREFIX,
     ERP_BASE_URL,
     FRONTEND_DIST,
     RESOURCE_DIR,
@@ -131,6 +132,7 @@ class UnifiedSecurityMiddleware(BaseHTTPMiddleware):
         "/api/extension/profile-policy",
         "/api/extension/risk-gate/acquire",
         "/api/extension/risk-gate/release",
+        "/api/extension/sync-metrics",
     }
 
     async def dispatch(self, request: Request, call_next):
@@ -272,9 +274,57 @@ class LicenseGuardMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+class EnvPathPrefixMiddleware:
+    """Enforce /{APP_ENV} (/dev or /prd) path prefix routing and reject mismatched env prefixes."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        raw_path = scope.get("path", "/") or "/"
+        active_prefix = ENV_PREFIX
+        other_prefix = "/prd" if APP_ENV == "dev" else "/dev"
+
+        if raw_path == other_prefix or raw_path.startswith(f"{other_prefix}/"):
+            resp = JSONResponse(
+                status_code=404,
+                content={"detail": f"当前服务运行于 {APP_ENV} 环境，请改用 {active_prefix} 路径前缀"},
+            )
+            await resp(scope, receive, send)
+            return
+
+        if raw_path == active_prefix or raw_path.startswith(f"{active_prefix}/"):
+            stripped = raw_path[len(active_prefix):] or "/"
+            new_scope = dict(scope)
+            new_scope["path"] = stripped
+            new_scope["env_prefix_matched"] = True
+            await self.app(new_scope, receive, send)
+            return
+
+        method = str(scope.get("method", "GET")).upper()
+        if method == "GET":
+            if raw_path in ("/", "/jshERP-boot", "/jshERP-boot/"):
+                resp = RedirectResponse(url=f"{active_prefix}/jshERP-boot/", status_code=302)
+                await resp(scope, receive, send)
+                return
+            if raw_path in ("/ae", "/ae/"):
+                resp = RedirectResponse(url=f"{active_prefix}/ae/", status_code=302)
+                await resp(scope, receive, send)
+                return
+
+        new_scope = dict(scope)
+        new_scope["env_prefix_matched"] = False
+        await self.app(new_scope, receive, send)
+
+
 app.add_middleware(LicenseGuardMiddleware)
 app.add_middleware(UnifiedSecurityMiddleware)
 app.add_middleware(DisallowCacheMiddleware)
+app.add_middleware(EnvPathPrefixMiddleware)
 
 
 class UnifiedLoginRequest(BaseModel):
@@ -482,18 +532,25 @@ def _with_shop_quota(lic: dict) -> dict:
 
 
 @app.get("/api/health")
-@app.get("/ae/api/health")
 def api_health():
     return {
         "status": "ok",
         "service": "company-suite",
         "mode": get_app_mode(),
         "env": APP_ENV,
+        "env_prefix": ENV_PREFIX,
         "domain": CS_DOMAIN,
         "public_url": CS_PUBLIC_URL,
         "ae_public_url": AE_PUBLIC_URL,
         "plugins": [p["id"] for p in get_enabled_plugins()],
     }
+
+
+@app.get("/ae/api/health")
+def api_ae_health(request: FastApiRequest):
+    if not request.scope.get("env_prefix_matched"):
+        raise HTTPException(status_code=404, detail=f"请使用带环境前缀的插件地址 {ENV_PREFIX}/ae")
+    return api_health()
 
 
 @app.get("/api/system/plugins")
@@ -622,19 +679,20 @@ def api_system_lan_info(request: FastApiRequest):
 
     ip_urls = []
     for ip in ips:
-        up = f"http://{ip}:{port}"
+        up = f"http://{ip}:{port}{ENV_PREFIX}"
         if up not in ip_urls:
             ip_urls.append(up)
     if not ip_urls:
-        ip_urls.append(f"http://127.0.0.1:{port}")
+        ip_urls.append(f"http://127.0.0.1:{port}{ENV_PREFIX}")
 
     ae_ip_urls = [f"{u.rstrip('/')}/ae/" for u in ip_urls]
 
     return {
         "env": APP_ENV,
+        "env_prefix": ENV_PREFIX,
         "app_mode": get_app_mode(),
         "domain": "",
-        "public_url": ip_urls[0],
+        "public_url": f"{ip_urls[0]}/jshERP-boot/",
         "ae_domain": "",
         "ae_public_url": ae_ip_urls[0],
         "port": port,
@@ -1115,10 +1173,10 @@ async def proxy_jsherp_boot(proxy_path: str, request: FastApiRequest):
     return Response(content=upstream.content, status_code=upstream.status_code, headers=resp_headers)
 
 
-# ==================== 主入口跳转至景芯智ERP，速卖通工作台动态挂载在 /ae/ ====================
+# ==================== 主入口跳转至景芯智ERP，速卖通工作台动态挂载在 /{APP_ENV}/ae/ ====================
 @app.get("/")
 def serve_erp_home():
-    return RedirectResponse(url="/jshERP-boot/", status_code=302)
+    return RedirectResponse(url=f"{ENV_PREFIX}/jshERP-boot/", status_code=302)
 
 
 def _no_cache_file(file_path: Path) -> FileResponse:
@@ -1134,7 +1192,7 @@ def _no_cache_file(file_path: Path) -> FileResponse:
 
 @app.get("/ae")
 def redirect_ae_root():
-    return RedirectResponse(url="/ae/", status_code=302)
+    return RedirectResponse(url=f"{ENV_PREFIX}/ae/", status_code=302)
 
 
 if AE_PLUGIN_ACTIVE and FRONTEND_DIST.exists():
@@ -1157,21 +1215,21 @@ if AE_PLUGIN_ACTIVE and FRONTEND_DIST.exists():
             requested_file = (frontend_root / full_path).resolve()
             if requested_file.is_relative_to(frontend_root) and requested_file.exists() and requested_file.is_file():
                 return FileResponse(requested_file)
-        return RedirectResponse(url="/jshERP-boot/", status_code=302)
+        return RedirectResponse(url=f"{ENV_PREFIX}/jshERP-boot/", status_code=302)
 else:
     @app.get("/ae/{full_path:path}")
     def ae_plugin_disabled(full_path: str):
         return HTMLResponse(
             status_code=200,
             headers={"X-AE-Plugin": "disabled"},
-            content="<html><body style='font-family:sans-serif;padding:40px;background:#f0f2f5;'>"
+            content=f"<html><body style='font-family:sans-serif;padding:40px;background:#f0f2f5;'>"
             "<h3>当前版本为纯净版景芯智ERP</h3><p>尚未安装或未启用「速卖通全托管」业务插件。</p>"
-            "<p><a href='/jshERP-boot/'>返回景芯智ERP 主页</a></p></body></html>",
+            f"<p><a href='{ENV_PREFIX}/jshERP-boot/'>返回景芯智ERP 主页</a></p></body></html>",
         )
 
     @app.get("/{full_path:path}")
     def fallback_to_erp(full_path: str):
-        return RedirectResponse(url="/jshERP-boot/", status_code=302)
+        return RedirectResponse(url=f"{ENV_PREFIX}/jshERP-boot/", status_code=302)
 
 
 if __name__ == "__main__":

@@ -453,12 +453,38 @@ run();
 
 
 def main():
+    import json
+
     parser = argparse.ArgumentParser(description="构建 CompanySuite 商业加密桌面一体版")
+    parser.add_argument(
+        "--env",
+        choices=["dev", "prd"],
+        default=(os.environ.get("BUILD_ENV", "prd").strip().lower() if os.environ.get("BUILD_ENV", "").strip().lower() in ("dev", "prd") else "prd"),
+        help="目标环境：dev（测试/联调包，输出至 dist/dev）或 prd（生产正式包，输出至 dist/prd，默认 prd）",
+    )
+    parser.add_argument(
+        "--dist-dir",
+        default="",
+        help="自定义输出目录路径（默认按环境自动区分：<repo>/dist/dev 或 <repo>/dist/prd）",
+    )
+    parser.add_argument(
+        "--data-dir-name",
+        default="",
+        help="自定义运行时用户数据目录名（默认 dev=CompanySuite-dev，prd=CompanySuite，位于 %%APPDATA%% 下）",
+    )
+    parser.add_argument("--public-url", default="", help="可选：预置一体台对外访问域名或路径（如 https://erp.example.com）")
+    parser.add_argument("--ae-public-url", default="", help="可选：预置速卖通插件对外访问域名或路径（如 https://erp.example.com/ae）")
     parser.add_argument("--no-obf", action="store_true", help="跳过 Cython/PyArmor 加密（仅调试）")
     parser.add_argument("--skip-java", action="store_true", help="跳过前端与 Java 重新编译（复用现有 JAR）")
     parser.add_argument("--without-ae", action="store_true", help="构建纯净版景芯智ERP（不打包速卖通全托管业务插件）")
     args = parser.parse_args()
     enable_ae = not args.without_ae
+    target_env = args.env
+
+    dist_dir = Path(args.dist_dir).expanduser().resolve() if args.dist_dir.strip() else (DIST_DIR / target_env)
+    data_dir_name = args.data_dir_name.strip() or ("CompanySuite-dev" if target_env == "dev" else "CompanySuite")
+
+    print(f"[build] env={target_env} dist_dir={dist_dir} data_dir_name={data_dir_name} enable_ae={enable_ae}")
 
     if not args.skip_java:
         build_frontends(enable_ae=enable_ae)
@@ -466,9 +492,11 @@ def main():
     else:
         enc_jar = ERP_BOOT_DIR / "target" / "jshERP-encrypted.jar"
 
-    for d in (OBF_DIR, DIST_DIR, BUILD_WORK_DIR):
+    for d in (OBF_DIR, dist_dir, BUILD_WORK_DIR):
         if d.exists():
             shutil.rmtree(d, ignore_errors=True)
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    OBF_DIR.mkdir(parents=True, exist_ok=True)
 
     entry_script = ROOT_DIR / "desktop_app.py"
     search_path = ROOT_DIR
@@ -480,7 +508,18 @@ def main():
     sep = ";" if sys.platform == "win32" else ":"
     icon_path = ASSETS_DIR / "app_icon.ico"
 
-    extra_datas = []
+    profile_data = {
+        "app_env": target_env,
+        "data_dir_name": data_dir_name,
+    }
+    if args.public_url.strip():
+        profile_data["cs_public_url"] = args.public_url.strip().rstrip("/")
+    if args.ae_public_url.strip():
+        profile_data["ae_public_url"] = args.ae_public_url.strip().rstrip("/")
+    profile_file = OBF_DIR / "build_profile.json"
+    profile_file.write_text(json.dumps(profile_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    extra_datas = ["--add-data", f"{profile_file}{sep}."]
     browser_ext_dir = AE_PLUGIN_DIR / "browser_extension"
     if enable_ae and browser_ext_dir.exists():
         staged_ext_dir = (
@@ -495,6 +534,7 @@ def main():
         "--noconfirm",
         "--clean",
         "--windowed",
+        "--distpath", str(dist_dir),
         "--workpath", str(BUILD_WORK_DIR),
         "--specpath", str(OBF_DIR),
         "--name", APP_NAME,
@@ -526,7 +566,7 @@ def main():
 
     run_step(pyi_cmd, cwd=ROOT_DIR)
 
-    app_out_dir = DIST_DIR / APP_NAME
+    app_out_dir = dist_dir / APP_NAME
     # Bundle portable JRE 8 if present
     jdk8_jre = Path.home() / ".jdks" / "jdk8u514-b01" / "jre"
     if jdk8_jre.exists():
@@ -536,7 +576,7 @@ def main():
     if vendor_mariadb.exists():
         shutil.copytree(vendor_mariadb, app_out_dir / "runtime" / "mariadb", dirs_exist_ok=True)
 
-    verify_dist_security(DIST_DIR)
+    verify_dist_security(dist_dir)
 
     # Remove intermediate build/ and obf_build/ artifacts so users cannot double-click the unbundled stub EXE under build/
     for tmp_dir in (BUILD_WORK_DIR, OBF_DIR):
@@ -546,24 +586,25 @@ def main():
     if stale_spec.exists():
         stale_spec.unlink(missing_ok=True)
 
-    # Create a helper batch script to add a Desktop shortcut pointing to the real EXE in dist/
+    # Create a helper batch script to add a Desktop shortcut pointing to the real EXE in dist/<env>/
     shortcut_bat = app_out_dir / "创建桌面快捷方式.bat"
+    lnk_suffix = " (DEV)" if target_env == "dev" else ""
     shortcut_bat.write_text(
         '@echo off\r\n'
         'chcp 65001 >nul\r\n'
         'set "TARGET=%~dp0CompanySuite企业一体平台.exe"\r\n'
-        'powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $s=$ws.CreateShortcut([Environment]::GetFolderPath(\'Desktop\')+\'\\\\CompanySuite企业一体平台.lnk\'); $s.TargetPath=\'%TARGET%\'; $s.WorkingDirectory=\'%~dp0\'; $s.Save()"\r\n'
-        'echo 已在桌面创建快捷方式！直接双击即可启动（默认开启局域网模式）。\r\n'
+        f'powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $s=$ws.CreateShortcut([Environment]::GetFolderPath(\'Desktop\')+\'\\\\CompanySuite企业一体平台{lnk_suffix}.lnk\'); $s.TargetPath=\'%TARGET%\'; $s.WorkingDirectory=\'%~dp0\'; $s.Save()"\r\n'
+        f'echo 已在桌面创建快捷方式（{target_env} 环境）！直接双击即可启动（默认开启局域网模式）。\r\n'
         'pause\r\n',
         encoding="utf-8",
     )
 
-    zip_base = DIST_DIR / f"{APP_NAME}_Win64_免安装绿色版"
+    zip_base = dist_dir / f"{APP_NAME}_{target_env}_Win64_免安装绿色版"
     print(f"\n>>> 正在生成客户分发压缩包: {zip_base}.zip ...")
-    zip_path = Path(shutil.make_archive(str(zip_base), "zip", root_dir=str(DIST_DIR), base_dir=APP_NAME))
+    zip_path = Path(shutil.make_archive(str(zip_base), "zip", root_dir=str(dist_dir), base_dir=APP_NAME))
 
-    print(f"\n[OK] 商业加密桌面一体版构建完成: {app_out_dir}")
-    print(f"[OK] 客户分发压缩包: {zip_path}")
+    print(f"\n[OK] 商业加密桌面一体版构建完成 ({target_env}): {app_out_dir}")
+    print(f"[OK] 客户分发压缩包 ({target_env}): {zip_path}")
 
 
 if __name__ == "__main__":

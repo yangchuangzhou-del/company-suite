@@ -548,31 +548,40 @@ def ensure_erp_bom_schema_and_menu() -> None:
                     "SELECT id, value, btn_str FROM jsh_user_business WHERE type = 'RoleFunctions' AND value LIKE %s",
                     ("%[23]%",),
                 )
-                for rr in cur.fetchall() or []:
-                    val = str(rr.get("value") or "")
-                    btn_raw = rr.get("btn_str")
-                    changed = False
-                    for fid in (263, BOM_FUNCTION_ID, 264, 265):
-                        tag = f"[{fid}]"
-                        if tag not in val:
-                            val += tag
-                            changed = True
-                    if btn_raw:
-                        try:
-                            btns = json.loads(btn_raw)
-                            if isinstance(btns, list):
-                                for fid in (BOM_FUNCTION_ID, 264, 265):
-                                    if not any(int(b.get("funId", 0)) == fid for b in btns):
-                                        btns.append({"funId": fid, "btnStr": "1"})
-                                        changed = True
-                                btn_raw = json.dumps(btns, ensure_ascii=False)
-                        except Exception:
-                            pass
-                    if changed:
-                        cur.execute(
-                            "UPDATE jsh_user_business SET value = %s, btn_str = %s WHERE id = %s",
-                            (val, btn_raw, rr["id"]),
-                        )
+                role_rows = cur.fetchall() or []
+            else:
+                # 兜底修复：确保企业主管理员角色（key_id='10', 即 jsh 账号）及历史库始终具备 BOM 管理菜单权限
+                cur.execute(
+                    "SELECT id, value, btn_str FROM jsh_user_business WHERE type = 'RoleFunctions' AND key_id = '10' AND value LIKE %s",
+                    ("%[23]%",),
+                )
+                role_rows = cur.fetchall() or []
+
+            for rr in role_rows:
+                val = str(rr.get("value") or "")
+                btn_raw = rr.get("btn_str")
+                changed = False
+                for fid in (263, BOM_FUNCTION_ID, 264, 265):
+                    tag = f"[{fid}]"
+                    if tag not in val:
+                        val += tag
+                        changed = True
+                if btn_raw:
+                    try:
+                        btns = json.loads(btn_raw)
+                        if isinstance(btns, list):
+                            for fid in (BOM_FUNCTION_ID, 264, 265):
+                                if not any(int(b.get("funId", 0)) == fid for b in btns):
+                                    btns.append({"funId": fid, "btnStr": "1"})
+                                    changed = True
+                            btn_raw = json.dumps(btns, ensure_ascii=False)
+                    except Exception:
+                        pass
+                if changed:
+                    cur.execute(
+                        "UPDATE jsh_user_business SET value = %s, btn_str = %s WHERE id = %s",
+                        (val, btn_raw, rr["id"]),
+                    )
             _backfill_master_materials(cur)
         conn.commit()
 
