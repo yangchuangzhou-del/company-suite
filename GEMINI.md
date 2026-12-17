@@ -35,6 +35,10 @@
    - `aliExpress` **JIT 发货单** 映射 ERP **销售出库单**；**备货入库单** 映射 ERP **仓库调拨单**（调往 `速卖通平台托管仓`）。
    - 所有写入 ERP 的联动操作必须经 `sync_task_log.idempotency_key` 做幂等防重复扣库。
 5. **优雅关停与数据安全**：修改 `desktop_app.py` 时必须保留逆序停机流程（先停网关与 Java，再执行 `mysqladmin shutdown`）。
+6. **版本迭代、Git 版本号与 DDL 迁移规范（自下一版本迭代生效）**：
+   - **DDL 启动期幂等增量迁移**：`aliexpress_erp` / SQLite 库变更收口于 `aliExpress/backend/database.py`（`schema_migrations`），`jsh_erp` 主库变更收口于 `erp-boot/.../SchemaEvolutionRunner.java` 与 `backend/erp_bom.py`；严格遵循只增不删、先判元信息后加列/加索引，禁止手工 SQL 运维。
+   - **跟随 Git 版本号构建与暴露**：`build_desktop.py` 与服务构建时自动读取 Git 版本号（`git describe --tags --always --dirty` / 短哈希）写入 `build_profile.json`，并在 `/api/health` 暴露 `app_version` 与 `db_schema_version`。
+   - **统一出包与热升级**：统一使用 `build_desktop.py` 出包，保持 `no-store` 禁缓存与前端 `ChunkLoadError` 自动刷新自愈。
 
 ---
 

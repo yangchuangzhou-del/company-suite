@@ -29,7 +29,7 @@ PLANS = {
     "TRIAL": {"max_shops": 1, "max_users": 2, "allow_lan": False},
     "STANDARD": {"max_shops": 2, "max_users": 2, "allow_lan": False},
     "PRO": {"max_shops": 10, "max_users": 5, "allow_lan": False},
-    "ENTERPRISE": {"max_shops": 999, "max_users": 15, "allow_lan": True},
+    "ENTERPRISE": {"max_shops": 10, "max_users": 15, "allow_lan": True},
 }
 
 

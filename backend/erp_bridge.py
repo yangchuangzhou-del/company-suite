@@ -341,7 +341,7 @@ def get_sku_mappings_with_stock(
         skus = conn.execute(
             f"""
             SELECT s.sku_id, s.shop_id, sh.shop_name, s.product_title, s.sku_code, s.barcode,
-                   s.color_spec, s.cost_price, s.supply_price, s.safety_stock_days
+                   s.color_spec, s.cost_price, s.supply_price, s.listing_status, s.safety_stock_days
             FROM product_skus s
             LEFT JOIN shops sh ON sh.shop_id = s.shop_id
             {where_sql}

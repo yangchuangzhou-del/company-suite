@@ -5,19 +5,6 @@
         <h3>SKU映射与库存请购</h3>
         <p class="sub">按速卖通店铺与商品名称检索，将跨店多链接 SKU 批量绑定至 ERP 商品（单品或组合装）并同步 ERP 价格</p>
       </div>
-      <div class="head-actions">
-        <el-select
-          v-model="selectedDepotId"
-          placeholder="默认出库仓库"
-          clearable
-          filterable
-          size="small"
-          style="width: 165px"
-          @change="loadMappings"
-        >
-          <el-option v-for="d in depots" :key="d.id" :label="d.name" :value="d.id" />
-        </el-select>
-      </div>
     </div>
 
     <el-card shadow="never" class="bridge-card">
@@ -35,12 +22,17 @@
         </el-select>
         <el-input
           v-model="searchQ"
-          placeholder="模糊查询商品名称 / 速卖通编码 / 规格"
+          placeholder="模糊查询商品名称 / 速卖通SKU编码 / 规格"
           clearable
           size="small"
           style="width: 270px"
           @keyup.enter="loadMappings"
         />
+        <el-select v-model="listingStatus" clearable placeholder="上架状态" size="small" style="width: 115px">
+          <el-option label="全部状态" value="" />
+          <el-option label="在售" value="在售" />
+          <el-option label="下架" value="下架" />
+        </el-select>
         <el-checkbox v-model="onlyUnmapped" @change="loadMappings">仅看未绑定</el-checkbox>
         <el-button type="primary" size="small" @click="loadMappings">查询</el-button>
         <el-button
@@ -55,7 +47,7 @@
       </div>
 
       <el-table
-        :data="mappings"
+        :data="displayedMappings"
         v-loading="loadingMap"
         stripe
         border
@@ -65,8 +57,24 @@
       >
         <el-table-column type="selection" width="42" />
         <el-table-column prop="shop_name" label="店铺" width="120" show-overflow-tooltip />
-        <el-table-column prop="sku_code" label="速卖通编码" min-width="145" />
-        <el-table-column prop="product_title" label="商品名称" min-width="240" show-overflow-tooltip />
+        <el-table-column prop="sku_code" label="速卖通SKU编码" min-width="145">
+          <template #default="{ row }">{{ row.sku_code || '-' }}</template>
+        </el-table-column>
+        <el-table-column prop="product_title" label="商品名称" min-width="220" show-overflow-tooltip />
+        <el-table-column label="状态" width="76" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.listing_status" size="small" :type="row.listing_status === '在售' ? 'success' : 'info'">
+              {{ row.listing_status }}
+            </el-tag>
+            <span v-else style="color: #94a3b8">-</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="color_spec" label="SKU名称" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.color_spec || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="速卖通价格" width="110" align="right">
+          <template #default="{ row }">{{ row.supply_price != null ? '¥' + Number(row.supply_price).toFixed(2) : '-' }}</template>
+        </el-table-column>
         <el-table-column label="绑定ERP商品" min-width="220">
           <template #default="{ row }">
             <div v-if="row.mapped">
@@ -111,7 +119,7 @@
           </div>
         </div>
         <p v-else style="margin-bottom: 10px">
-          <b>速卖通 SKU：</b>{{ editingSku.shop_name || ('店#' + editingSku.shop_id) }} / {{ editingSku.sku_code || editingSku.sku_id }} — {{ editingSku.product_title }}
+          <b>速卖通 SKU：</b>{{ editingSku.shop_name || ('店#' + editingSku.shop_id) }} / {{ editingSku.sku_code || editingSku.sku_id }} — {{ editingSku.product_title }}<span v-if="editingSku.color_spec">（{{ editingSku.color_spec }}）</span>
         </p>
 
         <div class="toolbar">
@@ -189,17 +197,20 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 
 const shops = ref([])
-const depots = ref([])
 const selectedShopId = ref(null)
-const selectedDepotId = ref(null)
 const searchQ = ref('')
+const listingStatus = ref('')
 const onlyUnmapped = ref(false)
 const mappings = ref([])
+const displayedMappings = computed(() => {
+  if (!listingStatus.value) return mappings.value
+  return mappings.value.filter((r) => r.listing_status === listingStatus.value)
+})
 const loadingMap = ref(false)
 const busyAction = ref(false)
 const selectedSkuRows = ref([])
@@ -214,15 +225,8 @@ const selectedErpMat = ref(null)
 
 async function initMeta() {
   try {
-    const [sRes, dRes] = await Promise.all([
-      axios.get('/api/shops'),
-      axios.get('/api/bridge/depots'),
-    ])
+    const sRes = await axios.get('/api/shops')
     shops.value = sRes.data || []
-    depots.value = dRes.data?.depots || []
-    if (!selectedDepotId.value && dRes.data?.defaultDepotId) {
-      selectedDepotId.value = dRes.data.defaultDepotId
-    }
   } catch (e) {
     console.error(e)
   }
@@ -234,7 +238,6 @@ async function loadMappings() {
     const res = await axios.get('/api/bridge/skus/mappings', {
       params: {
         shop_id: selectedShopId.value || undefined,
-        depot_id: selectedDepotId.value || undefined,
         q: searchQ.value,
         only_unmapped: onlyUnmapped.value || undefined,
       },
@@ -264,7 +267,7 @@ function onSkuSelectionChange(rows) {
 function openBindDialog(row) {
   editingSku.value = row
   batchTargets.value = []
-  erpSearchQ.value = searchQ.value || ''
+  erpSearchQ.value = ''
   const firstBinding = (row.bindings || [])[0]
   selectedErpMat.value = firstBinding
     ? {
@@ -284,7 +287,7 @@ function openBatchBindDialog() {
   if (!selectedSkuRows.value.length) return
   editingSku.value = null
   batchTargets.value = [...selectedSkuRows.value]
-  erpSearchQ.value = searchQ.value || ''
+  erpSearchQ.value = ''
   selectedErpMat.value = null
   bindDialogVisible.value = true
   searchErpMats()
@@ -292,7 +295,7 @@ function openBatchBindDialog() {
 
 async function searchErpMats() {
   const res = await axios.get('/api/bridge/materials/search', {
-    params: { q: erpSearchQ.value, depot_id: selectedDepotId.value || undefined },
+    params: { q: erpSearchQ.value },
   })
   erpSearchResults.value = res.data?.items || []
 }
@@ -334,7 +337,7 @@ async function saveSkuBinding() {
           deduct_qty: 1,
         },
       ],
-      default_depot_id: selectedDepotId.value || null,
+      default_depot_id: null,
       sync_cost: bindSyncCost.value,
     })
     const d = res.data || {}
