@@ -66,12 +66,12 @@
           <div slot="applySlot" slot-scope="t, r">
             <template v-if="r.apply_bill_no">
               <div>
-                <a @click="$router.push('/bill/purchase_apply')">{{ r.apply_bill_no }}</a>
+                <a @click="$router.push({ path: '/bill/purchase_apply', query: { number: r.apply_bill_no } })">{{ r.apply_bill_no }}</a>
               </div>
               <div v-if="r.procurement_chain && (r.procurement_chain.po_bills.length || r.procurement_chain.in_bills.length || r.procurement_chain.back_bills.length)" style="margin-top: 2px; font-size: 11px;">
-                <a v-if="r.procurement_chain.po_bills.length" style="margin-right: 6px; color: #1890ff;" @click="$router.push('/bill/purchase_order')">采购单({{ r.procurement_chain.po_bills.length }})</a>
-                <a v-if="r.procurement_chain.in_bills.length" style="margin-right: 6px; color: #15803d;" @click="$router.push('/bill/purchase_in')">入库({{ r.procurement_chain.in_bills.length }})</a>
-                <a v-if="r.procurement_chain.back_bills.length" style="color: #dc2626;" @click="$router.push('/bill/purchase_back')">退货({{ r.procurement_chain.back_bills.length }})</a>
+                <a v-if="r.procurement_chain.po_bills.length" style="margin-right: 6px; color: #1890ff;" @click="$router.push({ path: '/bill/purchase_order', query: { linkApply: r.apply_bill_no } })">采购单({{ r.procurement_chain.po_bills.length }})</a>
+                <a v-if="r.procurement_chain.in_bills.length" style="margin-right: 6px; color: #15803d;" @click="$router.push({ path: '/bill/purchase_in', query: r.procurement_chain.in_bills.length === 1 ? { number: r.procurement_chain.in_bills[0].number } : { linkApply: r.apply_bill_no } })">入库({{ r.procurement_chain.in_bills.length }})</a>
+                <a v-if="r.procurement_chain.back_bills.length" style="color: #dc2626;" @click="$router.push({ path: '/bill/purchase_back', query: r.procurement_chain.back_bills.length === 1 ? { number: r.procurement_chain.back_bills[0].number } : {} })">退货({{ r.procurement_chain.back_bills.length }})</a>
               </div>
             </template>
             <span v-else style="color: #94a3b8; font-size: 12px;">库存充足/未请购</span>
@@ -194,7 +194,7 @@
           确认并按所需总数量生成请购单 (¥{{ fmt(previewSummary.totalCost, 2) }})
         </a-button>
         <a-button type="primary" icon="check" :disabled="!selectedBom" :loading="submitting" @click="submitCreatePlan('NET_SHORTAGE')">
-          确认并合计仓库库存生成请购单 (¥{{ fmt(previewSummary.totalCost, 2) }})
+          确认并合计仓库库存生成请购单 (¥{{ fmt(previewSummary.netPurchaseCost, 2) }})
         </a-button>
       </div>
     </a-drawer>
@@ -353,7 +353,14 @@ export default {
     previewSummary () {
       const qty = Math.max(1, Number(this.createForm.plan_qty || 1))
       const totalCost = this.previewRows.reduce((s, r) => s + Number(r.calc_subtotal || 0), 0)
-      return { totalCost, unitCost: totalCost / qty }
+      const netPurchaseCost = this.previewRows.reduce((s, r) => {
+        const reqQty = Math.ceil(Number(r.calc_req_qty || 0))
+        const liveStock = Math.max(0, Math.floor(Number(r.live_stock || 0)))
+        const shortage = Math.max(0, reqQty - liveStock)
+        const price = Number(r.unit_price != null ? r.unit_price : (reqQty > 0 ? Number(r.calc_subtotal || 0) / reqQty : 0))
+        return s + shortage * price
+      }, 0)
+      return { totalCost, netPurchaseCost, unitCost: totalCost / qty }
     }
   },
   created () {

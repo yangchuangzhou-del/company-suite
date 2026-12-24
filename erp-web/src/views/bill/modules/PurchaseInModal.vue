@@ -45,7 +45,7 @@
           <a-col :lg="6" :md="12" :sm="24" v-show="action !== 'add'">
             <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="入库单号" data-step="2" data-title="入库单号"
               data-intro="单据编号自动生成、自动累加、开头是单据类型的首字母缩写，累加的规则是每次打开页面会自动占用一个新的编号">
-              <a-input placeholder="请输入入库单号" v-decorator.trim="[ 'number', validatorRules.number ]" / :readOnly="true">
+              <a-input placeholder="请输入入库单号" v-decorator.trim="[ 'number', validatorRules.number ]" :readOnly="true" />
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">

@@ -910,6 +910,32 @@ def api_erp_bom_master_materials(q: str = "", request: FastApiRequest = None):
     return {"items": list_master_materials(tenant_id=tenant_id, q=q)}
 
 
+@app.post("/api/erp-bom/purchase-order/export-pdf")
+def api_erp_bom_export_po_pdf(payload: dict, request: FastApiRequest):
+    from urllib.parse import quote
+    from backend.po_pdf import export_purchase_orders_bundle
+
+    orders = payload.get("orders") if isinstance(payload, dict) else None
+    if not isinstance(orders, list) or not orders:
+        raise HTTPException(status_code=400, detail="请提供至少一条待导出的采购订单数据")
+    try:
+        content, media_type, filename = export_purchase_orders_bundle(orders)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"生成 PDF 失败: {e}")
+
+    encoded_name = quote(filename)
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}",
+            "X-Export-Filename": encoded_name,
+        },
+    )
+
+
 @app.delete("/api/erp-bom/master-materials/quotes/{quote_id}")
 def api_erp_bom_delete_quote(quote_id: int, request: FastApiRequest):
     _ensure_bom_ready()

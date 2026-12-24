@@ -80,8 +80,8 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="单据备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-input placeholder="请输入单据备注" v-model="queryParam.remark"></a-input>
+                  <a-form-item label="备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-input placeholder="请输入备注" v-model="queryParam.remark"></a-input>
                   </a-form-item>
                 </a-col>
               </a-row>
@@ -135,10 +135,6 @@
             @change="handleTableChange">
             <span slot="action" slot-scope="text, record">
               <a @click="myHandleDetail(record, '请购单', prefixNo)">查看</a>
-              <template v-if="checkFlag && btnEnableList.indexOf(2)>-1 && (record.status === '0' || record.status === '4') && record.deleteFlag !== '1'">
-                <a-divider type="vertical" />
-                <a style="color: #1890ff; font-weight: 500;" @click="handleRowAudit(record)">审核并转采购订单</a>
-              </template>
               <template v-if="btnEnableList.indexOf(1)>-1 && record.execStatus == 1 && record.deleteFlag !== '1'">
                 <a-divider type="vertical" />
                 <a-popconfirm title="确定将该部分转采购的请购单强制结单吗?" @confirm="() => handleRowForceClose(record)">
@@ -256,7 +252,7 @@
           {
             title: '操作',
             dataIndex: 'action',
-            align:"center", width: 290, fixed: 'right',
+            align:"center", width: 210, fixed: 'right',
             scopedSlots: { customRender: 'action' },
           }
         ],
@@ -264,8 +260,7 @@
           list: "/depotHead/list",
           delete: "/depotHead/delete",
           deleteBatch: "/depotHead/deleteBatch",
-          forceCloseBatch: "/depotHead/forceCloseBatch",
-          batchSetStatusUrl: "/depotHead/batchSetStatus"
+          forceCloseBatch: "/depotHead/forceCloseBatch"
         }
       }
     },
@@ -275,24 +270,36 @@
         Vue.ls.set('QGD_UI_V6', 1)
         this.initColumnsSetting()
       }
+      this.applyRouteQuery(true)
       this.initSystemConfig()
       this.initUser()
       this.initQuickBtn()
       this.getDepotByCurrentUser()
     },
+    activated() {
+      this.applyRouteQuery(true)
+    },
+    watch: {
+      '$route.query.number'(val) {
+        if (val) {
+          this.queryParam.number = String(val)
+          this.loadData(1)
+        }
+      }
+    },
     computed: {
     },
     methods: {
-      handleRowAudit (record) {
-        this.$auditDecision({
-          title: `请购单审核 — ${record.number || ''}`,
-          passHint: '审核通过后将自动按每条物料生成独立采购订单（不合并）。',
-          onConfirm: ({ status, auditRemark }) => postAction(this.url.batchSetStatusUrl, { status, ids: String(record.id), auditRemark }),
-          onSuccess: ({ status }) => {
-            this.$message.success(status === '4' ? '已标记为审核不通过' : '已审核并按物料拆单生成独立采购订单')
-            this.loadData()
+      applyRouteQuery (shouldReload = false) {
+        const qNum = this.$route && this.$route.query && this.$route.query.number
+        if (qNum) {
+          this.queryParam.number = String(qNum)
+          if (shouldReload) {
+            this.$nextTick(() => {
+              this.loadData(1)
+            })
           }
-        })
+        }
       },
       handleRowForceClose (record) {
         postAction(this.url.forceCloseBatch, { ids: String(record.id) }).then(res => {

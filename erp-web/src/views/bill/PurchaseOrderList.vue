@@ -115,8 +115,8 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="单据备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-input placeholder="请输入单据备注" v-model="queryParam.remark"></a-input>
+                  <a-form-item label="备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-input placeholder="请输入备注" v-model="queryParam.remark"></a-input>
                   </a-form-item>
                 </a-col>
               </a-row>
@@ -140,6 +140,11 @@
             :disabled="selectedAuditedIds.length === 0"
             @click="openBatchExecModal">
             批量采购/物流{{ selectedAuditedIds.length ? ' (' + selectedAuditedIds.length + ')' : '' }}
+          </a-button>
+          <a-button
+            icon="printer"
+            @click="openPoPrintModal">
+            生成采购订单(PDF/打印)
           </a-button>
           <a-button v-if="isShowExcel && btnEnableList.indexOf(3)>-1" icon="download" @click="handleExport">导出</a-button>
           <a-popover trigger="click" placement="right">
@@ -434,6 +439,7 @@
             @keyup.enter.native="confirmQuickAddDict" />
         </a-modal>
         <vendor-modal ref="vendorModalForm" @ok="vendorModalFormOk"></vendor-modal>
+        <purchase-order-print-modal ref="poPrintModal"></purchase-order-print-modal>
       </a-card>
     </a-col>
   </a-row>
@@ -444,6 +450,7 @@
   import { getAction, postAction } from '@/api/manage'
   import PurchaseOrderModal from './modules/PurchaseOrderModal'
   import BillDetail from './dialog/BillDetail'
+  import PurchaseOrderPrintModal from './dialog/PurchaseOrderPrintModal'
   import BillExcelIframe from '@/components/tools/BillExcelIframe'
   import VendorModal from '../system/modules/VendorModal'
   import { JeecgListMixin } from '@/mixins/JeecgListMixin'
@@ -456,6 +463,7 @@
     components: {
       PurchaseOrderModal,
       BillDetail,
+      PurchaseOrderPrintModal,
       BillExcelIframe,
       VendorModal,
       JEllipsis,
@@ -597,6 +605,7 @@
         Vue.ls.set('CGDD_FLAT_V9', 1)
         this.initColumnsSetting()
       }
+      this.applyRouteQuery(true)
       this.initSystemConfig()
       this.initSupplier()
       this.initUser()
@@ -605,7 +614,16 @@
       this.getDepotByCurrentUser()
       this.loadPlatformDicts()
     },
+    activated() {
+      this.applyRouteQuery(true)
+    },
     watch: {
+      '$route.query.linkApply'(val) {
+        if (val) {
+          this.queryParam.linkApply = String(val)
+          this.loadData(1)
+        }
+      },
       dataSource: {
         handler (list) {
           this.loadPurchaseItemDetails(list)
@@ -801,6 +819,60 @@
           this.$message.error('保存采购与物流信息异常')
         }).finally(() => {
           this.execSaving = false
+        })
+      },
+      applyRouteQuery (shouldReload = false) {
+        const qApply = this.$route && this.$route.query && this.$route.query.linkApply
+        if (qApply) {
+          this.queryParam.linkApply = String(qApply)
+          if (shouldReload) {
+            this.$nextTick(() => {
+              this.loadData(1)
+            })
+          }
+        }
+      },
+      openPoPrintModal () {
+        const sourceRows = (this.selectionRows && this.selectionRows.length > 0)
+          ? this.selectionRows.filter(r => r && r.deleteFlag !== '1')
+          : (this.dataSource || []).filter(r => r && r.deleteFlag !== '1')
+        if (!sourceRows.length) {
+          this.$message.warning('当前没有可生成采购订单的记录，请先筛选或勾选采购单')
+          return
+        }
+        const hide = this.$message.loading('正在汇总采购明细...', 0)
+        Promise.all(sourceRows.map(row =>
+          getAction('/depotItem/getDetailList', { headerId: row.id, mpList: '', linkType: 'basic', isReadOnly: '1' })
+            .then(res => {
+              const rows = (res && res.code === 200 && res.data && Array.isArray(res.data.rows)) ? res.data.rows : []
+              return rows.filter(it => it && it.barCode).map(it => ({
+                ...it,
+                supplierName: row.organName || it.defaultSupplierName || '未指定供应商',
+                billNumber: row.number
+              }))
+            })
+            .catch(() => [])
+        )).then(nested => {
+          hide()
+          const flatItems = nested.reduce((acc, arr) => acc.concat(arr), [])
+          if (!flatItems.length) {
+            this.$message.warning('未获取到可打印的采购商品明细')
+            return
+          }
+          let defaultSupplier = ''
+          if (this.queryParam.organId && Array.isArray(this.supList)) {
+            const matched = this.supList.find(s => String(s.id) === String(this.queryParam.organId))
+            if (matched) defaultSupplier = matched.supplier
+          }
+          const singleBillNo = sourceRows.length === 1 ? sourceRows[0].number : ''
+          this.$refs.poPrintModal.open({
+            items: flatItems,
+            defaultSupplier,
+            billNo: singleBillNo
+          })
+        }).catch(() => {
+          hide()
+          this.$message.error('汇总采购明细失败')
         })
       },
       loadPurchaseItemDetails (list) {

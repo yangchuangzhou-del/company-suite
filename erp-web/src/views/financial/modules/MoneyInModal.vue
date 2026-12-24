@@ -44,7 +44,7 @@
           </a-col>
           <a-col :lg="6" :md="12" :sm="24" v-show="action !== 'add'">
             <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="收款单号">
-              <a-input placeholder="请输入收款单号" v-decorator.trim="[ 'billNo', validatorRules.billNo ]" / :readOnly="true">
+              <a-input placeholder="请输入收款单号" v-decorator.trim="[ 'billNo', validatorRules.billNo ]" :readOnly="true" />
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">

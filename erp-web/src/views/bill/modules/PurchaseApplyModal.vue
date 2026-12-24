@@ -28,7 +28,7 @@
           <a-col :lg="6" :md="12" :sm="24" v-show="action !== 'add'">
             <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="请购单号" data-step="2" data-title="请购单号"
               data-intro="单据编号自动生成、自动累加、开头是单据类型的首字母缩写，累加的规则是每次打开页面会自动占用一个新的编号">
-              <a-input placeholder="请输入请购单号" v-decorator.trim="[ 'number', validatorRules.number ]" / :readOnly="true">
+              <a-input placeholder="请输入请购单号" v-decorator.trim="[ 'number', validatorRules.number ]" :readOnly="true" />
             </a-form-item>
           </a-col>
         </a-row>
@@ -137,6 +137,7 @@
               validateRules: [{ required: true, message: '${title}不能为空' }]
             },
             { title: '名称', key: 'name', width: '10%', type: FormTypes.normal },
+            { title: '默认供应商', key: 'defaultSupplierName', width: '9%', type: FormTypes.normal },
             { title: '规格', key: 'standard', width: '9%', type: FormTypes.normal },
             { title: '型号', key: 'model', width: '9%', type: FormTypes.normal },
             { title: '颜色', key: 'color', width: '6%', type: FormTypes.normal },

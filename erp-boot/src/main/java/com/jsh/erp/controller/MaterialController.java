@@ -309,6 +309,7 @@ public class MaterialController extends BaseController {
                                   @RequestParam(value = "enableSerialNumber", required = false) String enableSerialNumber,
                                   @RequestParam(value = "enableBatchNumber", required = false) String enableBatchNumber,
                                   @RequestParam(value = "materialType", required = false) String materialType,
+                                  @RequestParam(value = "defaultSupplierId", required = false) Long defaultSupplierId,
                                   @RequestParam("page") Integer currentPage,
                                   @RequestParam("rows") Integer pageSize,
                                   HttpServletRequest request) throws Exception{
@@ -320,10 +321,10 @@ public class MaterialController extends BaseController {
             }
             List<MaterialVo4Unit> dataList = materialService.findBySelectWithBarCode(categoryId, q, StringUtil.toNull(standardOrModel),
                     StringUtil.toNull(color), StringUtil.toNull(brand), StringUtil.toNull(mfrs), StringUtil.toNull(otherField1), StringUtil.toNull(otherField2), StringUtil.toNull(otherField3),
-                    enableSerialNumber, enableBatchNumber, StringUtil.toNull(materialType), (currentPage-1)*pageSize, pageSize);
+                    enableSerialNumber, enableBatchNumber, StringUtil.toNull(materialType), defaultSupplierId, (currentPage-1)*pageSize, pageSize);
             int total = materialService.findBySelectWithBarCodeCount(categoryId, q, StringUtil.toNull(standardOrModel),
                     StringUtil.toNull(color), StringUtil.toNull(brand), StringUtil.toNull(mfrs), StringUtil.toNull(otherField1), StringUtil.toNull(otherField2), StringUtil.toNull(otherField3),
-                    enableSerialNumber, enableBatchNumber, StringUtil.toNull(materialType));
+                    enableSerialNumber, enableBatchNumber, StringUtil.toNull(materialType), defaultSupplierId);
             object.put("total", total);
             JSONArray dataArray = new JSONArray();
             //存放数据json数组
@@ -368,6 +369,12 @@ public class MaterialController extends BaseController {
                     item.put("enableSerialNumber", material.getEnableSerialNumber());
                     item.put("enableBatchNumber", material.getEnableBatchNumber());
                     item.put("materialType", material.getMaterialType());
+                    item.put("defaultSupplierId", material.getDefaultSupplierId());
+                    item.put("defaultSupplierName", material.getDefaultSupplierName());
+                    item.put("purchaseDecimal", material.getPurchaseDecimal());
+                    item.put("wholesaleDecimal", material.getWholesaleDecimal());
+                    item.put("commodityDecimal", material.getCommodityDecimal());
+                    item.put("lowDecimal", material.getLowDecimal());
                     BigDecimal stock;
                     if(StringUtil.isNotEmpty(material.getSku())){
                         stock = depotItemService.getSkuStockByParam(depotId,material.getMeId(),null,null);

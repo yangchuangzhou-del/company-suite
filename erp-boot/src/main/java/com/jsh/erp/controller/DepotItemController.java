@@ -301,6 +301,7 @@ public class DepotItemController {
                 item.put("model", diEx.getMModel());
                 item.put("color", diEx.getMColor());
                 item.put("brand", diEx.getBrand());
+                item.put("defaultSupplierName", diEx.getDefaultSupplierName());
                 item.put("mfrs", diEx.getMMfrs());
                 item.put("otherField1", diEx.getMOtherField1());
                 item.put("otherField2", diEx.getMOtherField2());

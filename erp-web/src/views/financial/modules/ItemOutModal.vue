@@ -43,7 +43,7 @@
           </a-col>
           <a-col :lg="6" :md="12" :sm="24" v-show="action !== 'add'">
             <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="支出单号">
-              <a-input placeholder="请输入支出单号" v-decorator.trim="[ 'billNo', validatorRules.billNo ]" / :readOnly="true">
+              <a-input placeholder="请输入支出单号" v-decorator.trim="[ 'billNo', validatorRules.billNo ]" :readOnly="true" />
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">

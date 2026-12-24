@@ -19,7 +19,7 @@
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
-                <a-form-item label="单据日期" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                <a-form-item label="创建时间" :labelCol="labelCol" :wrapperCol="wrapperCol">
                   <a-range-picker
                     style="width:100%"
                     v-model="queryParam.createTimeRange"
@@ -76,7 +76,7 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="单据状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                  <a-form-item label="审核状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择审核状态" allow-clear v-model="queryParam.status">
                       <a-select-option value="0">未审核</a-select-option>
                       <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
@@ -104,8 +104,8 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="单据备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-input placeholder="请输入单据备注" v-model="queryParam.remark"></a-input>
+                  <a-form-item label="备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-input placeholder="请输入备注" v-model="queryParam.remark"></a-input>
                   </a-form-item>
                 </a-col>
               </a-row>
@@ -289,7 +289,7 @@
           { title: '客户', dataIndex: 'organName',width:120, ellipsis:true},
           { title: '销售单号', dataIndex: 'number',width:140},
           { title: '商品信息', dataIndex: 'materialsList',width:220, ellipsis:true},
-          { title: '单据日期', dataIndex: 'operTimeStr',width:145},
+          { title: '创建时间', dataIndex: 'operTimeStr',width:145},
           { title: '销售人员', dataIndex: 'salesManStr',width:120},
           { title: '操作员', dataIndex: 'userName',width:80, ellipsis:true},
           { title: '数量', dataIndex: 'materialCount',width:60},

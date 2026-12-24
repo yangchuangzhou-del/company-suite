@@ -191,7 +191,8 @@ public class DepotHeadController extends BaseController {
         String trackingDiffRemark = jsonObject.getString("trackingDiffRemark");
         String auditRemark = jsonObject.getString("auditRemark");
         String deliveryMethod = jsonObject.getString("deliveryMethod");
-        int res = depotHeadService.batchSetStatus(status, ids, depotId, actualTrackingNo, trackingDiffRemark, auditRemark, deliveryMethod);
+        JSONArray itemQuantities = jsonObject.getJSONArray("itemQuantities");
+        int res = depotHeadService.batchSetStatus(status, ids, depotId, actualTrackingNo, trackingDiffRemark, auditRemark, deliveryMethod, itemQuantities);
         if(res > 0) {
             return returnJson(objectMap, ErpInfo.OK.name, ErpInfo.OK.code);
         } else {

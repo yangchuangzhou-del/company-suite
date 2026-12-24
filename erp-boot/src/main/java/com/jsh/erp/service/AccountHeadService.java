@@ -53,6 +53,8 @@ public class AccountHeadService {
     private AccountItemMapperEx accountItemMapperEx;
     @Resource
     private AccountMapper accountMapper;
+    @Resource
+    private SequenceService sequenceService;
 
     public AccountHead getAccountHead(long id) throws Exception {
         AccountHead result=null;
@@ -308,6 +310,17 @@ public class AccountHeadService {
     @Transactional(value = "transactionManager", rollbackFor = Exception.class)
     public void addAccountHeadAndDetail(String beanJson, String rows, HttpServletRequest request) throws Exception {
         AccountHead accountHead = JSONObject.parseObject(beanJson, AccountHead.class);
+        if (StringUtil.isEmpty(accountHead.getBillNo())) {
+            String t = accountHead.getType();
+            String pfx = "CW";
+            if ("收款".equals(t)) pfx = "SK";
+            else if ("付款".equals(t)) pfx = "FK";
+            else if ("收入".equals(t)) pfx = "SR";
+            else if ("支出".equals(t)) pfx = "ZC";
+            else if ("转账".equals(t)) pfx = "ZZ";
+            else if ("收预付款".equals(t)) pfx = "SYF";
+            accountHead.setBillNo(pfx + sequenceService.buildOnlyNumber());
+        }
         //校验单号是否重复
         if(checkIsBillNoExist(0L, accountHead.getBillNo())>0) {
             throw new BusinessRunTimeException(ExceptionConstants.ACCOUNT_HEAD_BILL_NO_EXIST_CODE,
@@ -359,6 +372,17 @@ public class AccountHeadService {
     @Transactional(value = "transactionManager", rollbackFor = Exception.class)
     public void updateAccountHeadAndDetail(String beanJson, String rows, HttpServletRequest request) throws Exception {
         AccountHead accountHead = JSONObject.parseObject(beanJson, AccountHead.class);
+        if (StringUtil.isEmpty(accountHead.getBillNo())) {
+            String t = accountHead.getType();
+            String pfx = "CW";
+            if ("收款".equals(t)) pfx = "SK";
+            else if ("付款".equals(t)) pfx = "FK";
+            else if ("收入".equals(t)) pfx = "SR";
+            else if ("支出".equals(t)) pfx = "ZC";
+            else if ("转账".equals(t)) pfx = "ZZ";
+            else if ("收预付款".equals(t)) pfx = "SYF";
+            accountHead.setBillNo(pfx + sequenceService.buildOnlyNumber());
+        }
         //校验单号是否重复
         if(checkIsBillNoExist(accountHead.getId(), accountHead.getBillNo())>0) {
             throw new BusinessRunTimeException(ExceptionConstants.ACCOUNT_HEAD_BILL_NO_EXIST_CODE,

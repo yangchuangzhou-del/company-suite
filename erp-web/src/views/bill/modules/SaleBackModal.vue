@@ -47,7 +47,7 @@
           </a-col>
           <a-col :lg="6" :md="12" :sm="24" v-show="action !== 'add'">
             <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="退货单号">
-              <a-input placeholder="请输入退货单号" v-decorator.trim="[ 'number', validatorRules.number ]" / :readOnly="true">
+              <a-input placeholder="请输入退货单号" v-decorator.trim="[ 'number', validatorRules.number ]" :readOnly="true" />
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">
@@ -71,19 +71,6 @@
           @valueChange="onValueChange"
           @added="onAdded"
           @deleted="onDeleted">
-          <template #buttonAfter>
-            <a-row v-if="rowCanEdit" :gutter="24" style="float:left;padding-bottom:5px;padding-right:8px" data-step="4" data-title="扫码录入" data-intro="此功能支持扫码枪扫描商品条码进行录入">
-              <a-col v-if="scanStatus" :md="6" :sm="24">
-                <a-button @click="scanEnter" style="margin-right: 8px">扫码录入</a-button>
-              </a-col>
-              <a-col v-if="!scanStatus" :md="16" :sm="24" style="padding: 0 8px 0 12px">
-                <a-input placeholder="请扫描商品条码并回车" v-model="scanBarCode" @pressEnter="scanPressEnter" ref="scanBarCode"/>
-              </a-col>
-              <a-col v-if="!scanStatus" :md="6" :sm="24" style="padding: 0px 24px 0 0">
-                <a-button @click="stopScan" style="margin-right: 8px">收起扫码</a-button>
-              </a-col>
-            </a-row>
-          </template>
           <template #depotBatchSet>
             <a-icon type="down" @click="handleBatchSetDepot" />
           </template>

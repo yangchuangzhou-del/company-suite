@@ -10,6 +10,8 @@ public class MaterialVo4Unit extends Material{
 
     private String categoryName;
 
+    private String defaultSupplierName;
+
     private String materialOther;
 
     private BigDecimal stock;
@@ -288,5 +290,13 @@ public class MaterialVo4Unit extends Material{
 
     public void setTaxMoney(BigDecimal taxMoney) {
         this.taxMoney = taxMoney;
+    }
+
+    public String getDefaultSupplierName() {
+        return defaultSupplierName;
+    }
+
+    public void setDefaultSupplierName(String defaultSupplierName) {
+        this.defaultSupplierName = defaultSupplierName;
     }
 }

@@ -1079,6 +1079,9 @@ def ensure_erp_bom_schema_and_menu() -> None:
                 if int((cur.fetchone() or {}).get("cnt") or 0) > 0:
                     cur.execute(f"ALTER TABLE `cs_erp_bom_material` DROP COLUMN `{legacy_col}`")
 
+            # 关闭默认负库存开关（防止库存不足仍被出库/下单导致负库存）
+            cur.execute("UPDATE `jsh_system_config` SET `minus_stock_flag` = '0' WHERE ifnull(`delete_flag`, '0') != '1'")
+
             # jsh_depot_head / jsh_account_head 新增审核意见/不通过原因字段（幂等）
             for audit_tbl in ("jsh_depot_head", "jsh_account_head"):
                 cur.execute(
@@ -1148,6 +1151,52 @@ def ensure_erp_bom_schema_and_menu() -> None:
                     m.category_id IN (SELECT id FROM jsh_material_category WHERE serial_no = 'BOMMAT' OR name = 'BOM原材料')
                     OR m.id IN (SELECT erp_material_id FROM cs_erp_bom_material WHERE erp_material_id IS NOT NULL)
                   )
+                """
+            )
+
+            # 为 jsh_material 幂等补充 default_supplier_id（默认供应商ID）并回填物料中心已有默认供应商
+            cur.execute(
+                """
+                SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'jsh_material' AND COLUMN_NAME = 'default_supplier_id'
+                """
+            )
+            if int((cur.fetchone() or {}).get("cnt") or 0) == 0:
+                cur.execute(
+                    """
+                    ALTER TABLE `jsh_material`
+                    ADD COLUMN `default_supplier_id` BIGINT(20) DEFAULT NULL
+                    COMMENT '默认供应商ID（关联jsh_supplier.id）'
+                    """
+                )
+            cur.execute(
+                """
+                UPDATE `jsh_material` m
+                JOIN `cs_erp_bom_material` bm ON bm.erp_material_id = m.id
+                JOIN `jsh_supplier` s ON s.supplier = bm.default_supplier
+                  AND s.type = '供应商' AND IFNULL(s.delete_flag, '0') != '1'
+                SET m.default_supplier_id = s.id
+                WHERE m.default_supplier_id IS NULL
+                  AND bm.default_supplier IS NOT NULL AND bm.default_supplier != ''
+                """
+            )
+            # 幂等归并历史因重复导入BOM产生的 "随表(...)" 重复假报价（每个物料仅保留首选/最早1条，其余逻辑失效）
+            cur.execute(
+                """
+                UPDATE `cs_erp_bom_supplier_quote` q
+                JOIN (
+                    SELECT material_id, tenant_id,
+                           COALESCE(
+                             MAX(CASE WHEN is_preferred = 1 THEN id END),
+                             MIN(id)
+                           ) AS keep_id
+                    FROM `cs_erp_bom_supplier_quote`
+                    WHERE is_valid = 0 AND brand LIKE '随表(%%'
+                    GROUP BY material_id, tenant_id
+                    HAVING COUNT(*) > 1
+                ) dup ON dup.material_id = q.material_id AND dup.tenant_id = q.tenant_id
+                SET q.is_valid = 1, q.is_active = 0
+                WHERE q.is_valid = 0 AND q.brand LIKE '随表(%%' AND q.id != dup.keep_id
                 """
             )
 
@@ -1646,8 +1695,8 @@ def _upsert_bom_brand_quote(
     if def_sup in _STATUS_NOISE_TOKENS:
         def_sup = ""
 
-    brand_label = raw_brand or (raw_channel if raw_channel else (f"随表({bname[:28]})" if bname else "默认品牌"))
-    sup_label = raw_channel or def_sup or raw_brand or bname or "BOM导入"
+    brand_label = raw_brand or raw_channel
+    sup_label = raw_channel or def_sup or raw_brand or "BOM导入默认"
     alt_mpn = _clean_str(it.get("mpn"))[:120]
     vendor_sku = _clean_str(it.get("lcsc_code"))[:64]
     remark_txt = (f"自动沉淀自BOM：{bname}" if bname else "BOM导入自动沉淀")[:255]
@@ -1656,40 +1705,25 @@ def _upsert_bom_brand_quote(
         """
         SELECT id, supplier_name, brand, effective_unit_price, prev_price, price_change_pct, is_preferred
         FROM cs_erp_bom_supplier_quote
-        WHERE tenant_id = %s AND material_id = %s
+        WHERE tenant_id = %s AND material_id = %s AND is_valid = 0
         ORDER BY is_preferred DESC, id ASC
         """,
         (tenant_id, mat_id),
     )
     existing_quotes = cur.fetchall() or []
 
-    # Upgrade legacy single placeholder quote ('BOM导入默认' with empty brand) when brand/bom_name becomes known
-    if len(existing_quotes) == 1:
-        only_q = existing_quotes[0]
-        if _clean_str(only_q.get("supplier_name")) == "BOM导入默认" and not _clean_str(only_q.get("brand")):
-            if abs(float(only_q.get("effective_unit_price") or 0.0) - price) < 1e-6 or (raw_brand != ""):
-                qid = int(only_q["id"])
-                cur.execute(
-                    """
-                    UPDATE cs_erp_bom_supplier_quote
-                    SET supplier_name=%s, brand=%s, alt_mpn=COALESCE(NULLIF(%s,''), alt_mpn),
-                        vendor_sku=COALESCE(NULLIF(%s,''), vendor_sku),
-                        raw_price=%s, effective_unit_price=%s, last_bom_name=%s, remark=%s
-                    WHERE id=%s
-                    """,
-                    (sup_label[:120], brand_label[:120], alt_mpn, vendor_sku, price, price, bname[:200], remark_txt, qid),
-                )
-                if raw_brand:
-                    cur.execute("UPDATE cs_erp_bom_material SET brand = COALESCE(NULLIF(brand,''), %s) WHERE id = %s", (raw_brand, mat_id))
-                _record_quote_history(cur, tenant_id, mat_id, qid, brand_label, sup_label, 0.0, price, bname)
-                return
-
-    # If neither brand nor channel was provided and an identical-price quote already exists, just keep one quote
-    if not raw_brand and not raw_channel:
-        for eq in existing_quotes:
-            if abs(float(eq.get("effective_unit_price") or 0.0) - price) < 1e-6:
-                _record_quote_history(cur, tenant_id, mat_id, int(eq["id"]), _clean_str(eq.get("brand")) or brand_label, _clean_str(eq.get("supplier_name")) or sup_label, 0.0, price, bname)
-                return
+    # BOM 行既无真实品牌也无真实供应商时：不按 BOM 名称伪造新报价行，直接复用现有首选报价并记录价格走势
+    if not raw_brand and not raw_channel and existing_quotes:
+        pref_q = existing_quotes[0]
+        qid = int(pref_q["id"])
+        old_p = float(pref_q.get("effective_unit_price") or 0.0)
+        q_brand = _clean_str(pref_q.get("brand"))
+        q_sup = _clean_str(pref_q.get("supplier_name")) or sup_label
+        if not from_backfill and abs(price - old_p) > 1e-6:
+            _record_quote_history(cur, tenant_id, mat_id, qid, q_brand or q_sup, q_sup, old_p, price, bname)
+        else:
+            _record_quote_history(cur, tenant_id, mat_id, qid, q_brand or q_sup, q_sup, 0.0, price, bname)
+        return
 
     matched_q = None
     for eq in existing_quotes:
@@ -2919,8 +2953,8 @@ def list_master_materials(tenant_id: int, q: str = "") -> List[Dict[str, Any]]:
             params: List[Any] = [tenant_id]
             if keyword:
                 like = f"%{keyword}%"
-                clauses.append("(m.material_code LIKE %s OR m.part_name LIKE %s OR m.spec LIKE %s OR m.footprint LIKE %s OR m.brand LIKE %s OR m.lcsc_code LIKE %s)")
-                params.extend([like, like, like, like, like, like])
+                clauses.append("(m.material_code LIKE %s OR m.part_name LIKE %s OR m.spec LIKE %s OR m.footprint LIKE %s OR m.brand LIKE %s OR m.lcsc_code LIKE %s OR m.default_supplier LIKE %s)")
+                params.extend([like, like, like, like, like, like, like])
 
             where_sql = " AND ".join(clauses)
             cur.execute(
@@ -3144,6 +3178,22 @@ def update_master_material_meta(material_id: int, tenant_id: int, payload: Dict[
                     tenant_id,
                 ),
             )
+            new_sup = _clean_str(payload.get("default_supplier", old.get("default_supplier") or ""))[:120]
+            erp_mid = old.get("erp_material_id")
+            if erp_mid:
+                if new_sup:
+                    cur.execute(
+                        "SELECT id FROM jsh_supplier WHERE supplier = %s AND type = '供应商' AND IFNULL(delete_flag,'0') != '1' LIMIT 1",
+                        (new_sup,),
+                    )
+                    s_row = cur.fetchone()
+                    if s_row and s_row.get("id"):
+                        cur.execute(
+                            "UPDATE jsh_material SET default_supplier_id = %s WHERE id = %s",
+                            (int(s_row["id"]), int(erp_mid)),
+                        )
+                else:
+                    cur.execute("UPDATE jsh_material SET default_supplier_id = NULL WHERE id = %s", (int(erp_mid),))
         conn.commit()
     return get_master_material_detail(material_id, tenant_id) or {}
 
@@ -3166,11 +3216,30 @@ def upsert_supplier_quote(tenant_id: int, material_id: int, payload: Dict[str, A
     is_active = 1 if bool(payload.get("is_active", True)) else 0
     quote_id = payload.get("id")
 
+    lower_price_suggestion: Optional[Dict[str, Any]] = None
     with _erp_db() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id FROM cs_erp_bom_material WHERE id = %s AND tenant_id = %s", (material_id, tenant_id))
-            if not cur.fetchone():
+            cur.execute(
+                "SELECT id, erp_material_id, default_supplier, std_price, preferred_quote_id FROM cs_erp_bom_material WHERE id = %s AND tenant_id = %s",
+                (material_id, tenant_id),
+            )
+            mat_info = cur.fetchone()
+            if not mat_info:
                 raise ValueError("未找到对应的公共物料")
+
+            cur_pref_price = float(mat_info.get("std_price") or 0.0)
+            cur_pref_supplier = _clean_str(mat_info.get("default_supplier"))
+            if mat_info.get("preferred_quote_id"):
+                cur.execute(
+                    "SELECT supplier_name, effective_unit_price FROM cs_erp_bom_supplier_quote WHERE id = %s AND tenant_id = %s",
+                    (int(mat_info["preferred_quote_id"]), tenant_id),
+                )
+                pq = cur.fetchone()
+                if pq:
+                    if float(pq.get("effective_unit_price") or 0.0) > 0:
+                        cur_pref_price = float(pq["effective_unit_price"])
+                    if _clean_str(pq.get("supplier_name")):
+                        cur_pref_supplier = _clean_str(pq["supplier_name"])
 
             if is_preferred:
                 cur.execute(
@@ -3250,13 +3319,51 @@ def upsert_supplier_quote(tenant_id: int, material_id: int, payload: Dict[str, A
                 saved_qid = int(cur.lastrowid)
                 _record_quote_history(cur, tenant_id, material_id, saved_qid, _clean_str(payload.get("brand")) or supplier_name, supplier_name, 0.0, eff_price, "手工补录报价")
 
-            if is_preferred and eff_price > 0:
-                cur.execute(
-                    "UPDATE cs_erp_bom_material SET std_price = %s, preferred_quote_id = %s WHERE id = %s AND tenant_id = %s",
-                    (eff_price, saved_qid, material_id, tenant_id),
-                )
+            if is_preferred:
+                if eff_price > 0:
+                    cur.execute(
+                        "UPDATE cs_erp_bom_material SET std_price = %s, preferred_quote_id = %s, default_supplier = %s WHERE id = %s AND tenant_id = %s",
+                        (eff_price, saved_qid, supplier_name[:120], material_id, tenant_id),
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE cs_erp_bom_material SET preferred_quote_id = %s, default_supplier = %s WHERE id = %s AND tenant_id = %s",
+                        (saved_qid, supplier_name[:120], material_id, tenant_id),
+                    )
+                # 单向同步到 ERP 商品主表 default_supplier_id 与默认采购成本价
+                erp_mid = mat_info.get("erp_material_id")
+                if erp_mid:
+                    cur.execute(
+                        "SELECT id FROM jsh_supplier WHERE supplier = %s AND type = '供应商' AND IFNULL(delete_flag,'0') != '1' LIMIT 1",
+                        (supplier_name[:120],),
+                    )
+                    s_row = cur.fetchone()
+                    if s_row and s_row.get("id"):
+                        cur.execute(
+                            "UPDATE jsh_material SET default_supplier_id = %s WHERE id = %s",
+                            (int(s_row["id"]), int(erp_mid)),
+                        )
+                    if eff_price > 0:
+                        cur.execute(
+                            "UPDATE jsh_material_extend SET purchase_decimal = %s WHERE material_id = %s AND IFNULL(delete_flag,'0') != '1'",
+                            (eff_price, int(erp_mid)),
+                        )
+            elif is_active and eff_price > 0 and cur_pref_price > 0 and eff_price + 1e-6 < cur_pref_price:
+                drop_pct = round(((cur_pref_price - eff_price) / cur_pref_price) * 100.0, 2)
+                lower_price_suggestion = {
+                    "quote_id": saved_qid,
+                    "supplier_name": supplier_name[:120],
+                    "brand": _clean_str(payload.get("brand"))[:120],
+                    "new_price": eff_price,
+                    "current_supplier": cur_pref_supplier or "当前默认供应商",
+                    "current_price": cur_pref_price,
+                    "drop_pct": drop_pct,
+                }
         conn.commit()
-    return get_master_material_detail(material_id, tenant_id) or {}
+    detail = get_master_material_detail(material_id, tenant_id) or {}
+    if lower_price_suggestion:
+        detail["lower_price_suggestion"] = lower_price_suggestion
+    return detail
 
 
 def delete_supplier_quote(tenant_id: int, quote_id: int) -> Dict[str, Any]:

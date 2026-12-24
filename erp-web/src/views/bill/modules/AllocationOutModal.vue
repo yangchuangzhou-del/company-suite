@@ -31,7 +31,7 @@
           </a-col>
           <a-col :lg="6" :md="12" :sm="24" v-show="action !== 'add'">
             <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="调拨单号">
-              <a-input placeholder="请输入调拨单号" v-decorator.trim="[ 'number', validatorRules.number ]" / :readOnly="true">
+              <a-input placeholder="请输入调拨单号" v-decorator.trim="[ 'number', validatorRules.number ]" :readOnly="true" />
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24"></a-col>

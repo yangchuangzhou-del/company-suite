@@ -55,6 +55,8 @@ public class Material {
 
     private String materialType;
 
+    private Long defaultSupplierId;
+
     public Long getId() {
         return id;
     }
@@ -261,5 +263,13 @@ public class Material {
 
     public void setMaterialType(String materialType) {
         this.materialType = materialType == null ? null : materialType.trim();
+    }
+
+    public Long getDefaultSupplierId() {
+        return defaultSupplierId;
+    }
+
+    public void setDefaultSupplierId(Long defaultSupplierId) {
+        this.defaultSupplierId = defaultSupplierId;
     }
 }

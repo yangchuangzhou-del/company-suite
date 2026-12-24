@@ -433,19 +433,51 @@ export const BillListMixin = {
     }
   },
   created() {
+    this.syncRouteQueryToParams()
     this.initColumnsSetting()
     this.isShowExcel = Vue.ls.get('isShowExcel');
   },
+  activated() {
+    if (this.syncRouteQueryToParams()) {
+      this.loadData(1)
+    }
+  },
   methods: {
+    syncRouteQueryToParams() {
+      const q = this.$route && this.$route.query
+      if (!q) return false
+      let changed = false
+      if (q.number !== undefined && q.number !== null && String(q.number).trim() !== '') {
+        this.queryParam.number = String(q.number).trim()
+        changed = true
+      }
+      if (q.linkApply !== undefined && q.linkApply !== null && String(q.linkApply).trim() !== '') {
+        this.queryParam.linkApply = String(q.linkApply).trim()
+        changed = true
+      }
+      if (q.linkNumber !== undefined && q.linkNumber !== null && String(q.linkNumber).trim() !== '') {
+        this.queryParam.linkNumber = String(q.linkNumber).trim()
+        changed = true
+      }
+      return changed
+    },
     loadData(arg) {
+      // 确保首次及路由跳转触发查询前，先同步 URL query 中的单号参数
+      const curFullPath = this.$route ? this.$route.fullPath : ''
+      if (curFullPath && this._lastRouteQueryPath !== curFullPath) {
+        this._lastRouteQueryPath = curFullPath
+        this.syncRouteQueryToParams()
+      }
       // 重置展开状态
       this.expandedRowKeys = []
       if (arg === 1) {
         this.ipagination.current = 1
       }
+      const reqSeq = (this._loadSeq = (this._loadSeq || 0) + 1)
       let params = this.getQueryParams() //查询条件
       this.loading = true
       getAction(this.url.list, params).then((res) => {
+        if (reqSeq !== this._loadSeq) return
         if (res.code===200) {
           this.dataSource = res.data.rows
           this.ipagination.total = res.data.total

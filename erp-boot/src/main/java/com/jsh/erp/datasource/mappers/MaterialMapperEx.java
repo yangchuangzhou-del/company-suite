@@ -62,6 +62,7 @@ public interface MaterialMapperEx {
                                                   @Param("enableSerialNumber") String enableSerialNumber,
                                                   @Param("enableBatchNumber") String enableBatchNumber,
                                                   @Param("materialType") String materialType,
+                                                  @Param("defaultSupplierId") Long defaultSupplierId,
                                                   @Param("offset") Integer offset,
                                                   @Param("rows") Integer rows);
 
@@ -76,7 +77,8 @@ public interface MaterialMapperEx {
                                      @Param("otherField3") String otherField3,
                                      @Param("enableSerialNumber") String enableSerialNumber,
                                      @Param("enableBatchNumber") String enableBatchNumber,
-                                     @Param("materialType") String materialType);
+                                     @Param("materialType") String materialType,
+                                     @Param("defaultSupplierId") Long defaultSupplierId);
 
     List<MaterialVo4Unit> exportExcel(
             @Param("materialParam") String materialParam,

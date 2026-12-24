@@ -119,8 +119,8 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="单据状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-select placeholder="请选择单据状态" allow-clear v-model="queryParam.status">
+                  <a-form-item label="审核状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-select placeholder="请选择审核状态" allow-clear v-model="queryParam.status">
                       <a-select-option value="0">未审核</a-select-option>
                       <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
                       <a-select-option value="1">已审核</a-select-option>
@@ -131,8 +131,8 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="单据备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-input placeholder="请输入单据备注" v-model="queryParam.remark"></a-input>
+                  <a-form-item label="备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-input placeholder="请输入备注" v-model="queryParam.remark"></a-input>
                   </a-form-item>
                 </a-col>
               </a-row>
@@ -275,9 +275,9 @@
         <!-- 表单区域 -->
         <purchase-in-modal ref="modalForm" @ok="modalFormOk" @close="modalFormClose"></purchase-in-modal>
         <purchase-back-modal ref="transferModalForm" @ok="modalFormOk" @close="modalFormClose"></purchase-back-modal>
-        <bill-detail ref="modalDetail" @ok="modalFormOk" @close="modalFormClose"></bill-detail>
+        <bill-detail ref="modalDetail" @ok="modalFormOk" @close="modalFormClose" @audit-purchase-in="openAuditModalFromDetail"></bill-detail>
         <bill-excel-iframe ref="billExcelIframe" @ok="modalFormOk" @close="modalFormClose"></bill-excel-iframe>
-        <!-- 审核入库选择仓库与核验快递弹窗 -->
+        <!-- 审核入库选择仓库、实收数量与核验快递弹窗 -->
         <a-modal
           :title="'确认审核入库 — ' + (auditRecord && auditRecord.number ? auditRecord.number : '')"
           :visible="auditModalVisible"
@@ -286,7 +286,7 @@
           @cancel="auditModalVisible = false"
           okText="确认提交"
           cancelText="取消"
-          :width="520">
+          :width="640">
           <a-form :label-col="{ span: 6 }" :wrapper-col="{ span: 16 }">
             <a-form-item label="审核结果" :required="true">
               <a-radio-group v-model="auditDecision" buttonStyle="solid">
@@ -298,6 +298,38 @@
               <a-textarea v-model="auditRejectReason" :rows="3" :maxLength="500" placeholder="请填写审核不通过原因（必填）" />
             </a-form-item>
             <template v-if="auditDecision === '1'">
+            <a-form-item label="入仓数量" :required="true">
+              <a-spin :spinning="auditItemsLoading">
+                <div v-if="auditItems.length > 0" style="border: 1px solid #f0f0f0; border-radius: 4px; overflow: hidden;">
+                  <div
+                    v-for="it in auditItems"
+                    :key="it.id"
+                    style="display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border-bottom: 1px solid #f5f5f5; gap: 8px;"
+                  >
+                    <div style="flex: 1; min-width: 0;">
+                      <div style="font-weight: 500; color: #262626; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" :title="it.name + (it.standard ? ' ' + it.standard : '')">
+                        {{ it.name }}<span v-if="it.standard" style="color: #8c8c8c; font-weight: 400; margin-left: 4px;">({{ it.standard }})</span>
+                      </div>
+                      <div style="font-size: 12px; color: #8c8c8c;">
+                        计划：{{ it.planQty }} {{ it.unit || '' }}
+                        <span v-if="it.actualQty !== it.planQty" style="color: #fa8c16; margin-left: 6px;">已调整</span>
+                      </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                      <span style="font-size: 12px; color: #595959;">实收：</span>
+                      <a-input-number
+                        v-model="it.actualQty"
+                        :min="1"
+                        :precision="0"
+                        size="small"
+                        style="width: 96px;"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <span v-else style="color: #8c8c8c;">暂无明细</span>
+              </a-spin>
+            </a-form-item>
             <a-form-item label="入库仓库" :required="true">
               <a-select
                 placeholder="请选择入库仓库"
@@ -589,6 +621,8 @@
         auditDepotId: undefined,
         auditActualTrackingNo: '',
         auditTrackingDiffRemark: '',
+        auditItems: [],
+        auditItemsLoading: false,
         batchAuditModalVisible: false,
         batchAuditSaving: false,
         batchAuditDecision: '1',
@@ -778,6 +812,12 @@
           }
         }).catch(() => this.$message.error('发起退货失败'))
       },
+      openAuditModalFromDetail (record) {
+        if (this.$refs.modalDetail) {
+          this.$refs.modalDetail.close()
+        }
+        this.openAuditModal(record)
+      },
       openAuditModal (record) {
         this.auditRecord = record
         let defaultId = record && record.depotId ? record.depotId : undefined
@@ -795,7 +835,29 @@
         this.auditDepotId = defaultId
         this.auditActualTrackingNo = (record && (record.trackingNo || record.linkTrackingNo)) ? String(record.trackingNo || record.linkTrackingNo) : ''
         this.auditTrackingDiffRemark = ''
+        this.auditItems = []
         this.auditModalVisible = true
+        if (record && record.id) {
+          this.auditItemsLoading = true
+          getAction('/depotItem/getDetailList', { headerId: record.id, mpList: '', linkType: 'basic', isReadOnly: '1' })
+            .then(res => {
+              const rows = (res && res.code === 200 && res.data && res.data.rows) ? res.data.rows : []
+              this.auditItems = rows
+                .filter(r => r && r.id && r.barCode)
+                .map(r => {
+                  const qty = Math.max(1, Math.round(Number(r.operNumber || 0)))
+                  return {
+                    id: r.id,
+                    name: r.name || r.barCode,
+                    standard: r.standard || '',
+                    unit: r.unit || '',
+                    planQty: qty,
+                    actualQty: qty
+                  }
+                })
+            })
+            .finally(() => { this.auditItemsLoading = false })
+        }
       },
       confirmRowAudit () {
         if (!this.auditRecord || !this.auditRecord.id) return
@@ -806,10 +868,22 @@
             this.$message.warning('审核不通过时必须填写不通过原因！')
             return
           }
-        } else if (!this.auditDepotId) {
-          this.$message.warning('请选择入库仓库！')
-          return
+        } else {
+          if (!this.auditDepotId) {
+            this.$message.warning('请选择入库仓库！')
+            return
+          }
+          for (let i = 0; i < this.auditItems.length; i++) {
+            const q = Number(this.auditItems[i].actualQty)
+            if (!q || q <= 0) {
+              this.$message.warning(`请填写「${this.auditItems[i].name}」有效的实收入仓数量！`)
+              return
+            }
+          }
         }
+        const itemQuantities = decision === '1'
+          ? this.auditItems.map(it => ({ id: it.id, operNumber: Math.round(Number(it.actualQty)) }))
+          : undefined
         this.auditSaving = true
         postAction(this.url.batchSetStatusUrl, {
           status: decision,
@@ -818,7 +892,8 @@
           deliveryMethod: decision === '1' ? this.auditDeliveryMethod : undefined,
           depotId: decision === '1' ? this.auditDepotId : undefined,
           actualTrackingNo: decision === '1' && this.auditDeliveryMethod !== 'SELF_DELIVERY' ? (this.auditActualTrackingNo || '').trim() : '',
-          trackingDiffRemark: decision === '1' && this.auditDeliveryMethod !== 'SELF_DELIVERY' && this.isTrackingMismatch ? (this.auditTrackingDiffRemark || '').trim() : ''
+          trackingDiffRemark: decision === '1' && this.auditDeliveryMethod !== 'SELF_DELIVERY' && this.isTrackingMismatch ? (this.auditTrackingDiffRemark || '').trim() : '',
+          itemQuantities: itemQuantities
         }).then(res => {
           if (res && res.code === 200) {
             this.$message.success(decision === '4' ? '已标记为审核不通过' : '已审核入库并同步仓库库存与上游采购订单状态')

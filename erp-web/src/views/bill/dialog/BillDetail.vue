@@ -13,26 +13,27 @@
     <template slot="footer">
       <!--打印-->
       <a-button key="back" @click="handleCancel">取消(ESC)</a-button>
+      <a-button
+        v-if="canAuditInDetail"
+        type="primary"
+        icon="check"
+        :loading="auditLoading"
+        @click="handleDetailAudit"
+      >
+        {{ detailAuditBtnText }}
+      </a-button>
       <template v-if="isShowPrintBtn">
         <a-button v-if="billPrintFlag" @click="handlePrintPro">三联打印-新版</a-button>
         <a-button v-if="billPrintFlag" @click="handlePrint">三联打印</a-button>
-        <!--此处为解决缓存问题-->
-        <a-button v-if="billType === '零售出库'" v-print="'#retailOutPrint'">普通打印</a-button>
-        <a-button v-if="billType === '零售退货入库'" v-print="'#retailBackPrint'">普通打印</a-button>
-        <a-button v-if="billType === '请购单'" v-print="'#purchaseApplyPrint'">普通打印</a-button>
-        <a-button v-if="billType === '采购订单'" v-print="'#purchaseOrderPrint'">普通打印</a-button>
-        <a-button v-if="billType === '采购入库'" v-print="'#purchaseInPrint'">普通打印</a-button>
-        <a-button v-if="billType === '采购退货出库'" v-print="'#purchaseBackPrint'">普通打印</a-button>
-        <a-button v-if="billType === '销售订单'" v-print="'#saleOrderPrint'">普通打印</a-button>
-        <a-button v-if="billType === '销售出库'" v-print="'#saleOutPrint'">普通打印</a-button>
-        <a-button v-if="billType === '销售退货入库'" v-print="'#saleBackPrint'">普通打印</a-button>
-        <a-button v-if="billType === '其它入库'" v-print="'#otherInPrint'">普通打印</a-button>
-        <a-button v-if="billType === '其它出库'" v-print="'#otherOutPrint'">普通打印</a-button>
-        <a-button v-if="billType === '调拨出库'" v-print="'#allocationOutPrint'">普通打印</a-button>
-        <a-button v-if="billType === '组装单'" v-print="'#assemblePrint'">普通打印</a-button>
-        <a-button v-if="billType === '拆卸单'" v-print="'#disassemblePrint'">普通打印</a-button>
-        <a-button v-if="billType === '盘点复盘'" v-print="'#stockCheckReplayPrint'">普通打印</a-button>
+        <a-button icon="printer" @click="handleFastPrint">普通打印</a-button>
       </template>
+      <a-button
+        v-if="billType === '请购单' || billType === '采购订单'"
+        icon="printer"
+        @click="openFormalPoPrint"
+      >
+        按供应商生成采购单(PDF/打印)
+      </a-button>
       <!--导出Excel-->
       <a-button v-if="billType === '零售出库'||billType === '零售退货入库'" @click="retailExportExcel()">导出</a-button>
       <a-button v-if="billType === '请购单'" @click="applyExportExcel()">导出</a-button>
@@ -45,6 +46,42 @@
       <a-button v-if="billType === '盘点复盘'" @click="stockCheckReplayExportExcel()">导出</a-button>
     </template>
     <a-form :form="form">
+      <!-- 通用单据状态与审计信息栏 -->
+      <div class="bill-meta-bar" v-if="model && model.number">
+        <span class="meta-item">
+          <span class="meta-label">审核状态：</span>
+          <a-tag v-if="model.status === '0'" color="red">未审核</a-tag>
+          <a-tag v-else-if="model.status === '1'" color="green">已审核</a-tag>
+          <a-tag v-else-if="model.status === '2'" color="blue">已完成</a-tag>
+          <a-tag v-else-if="model.status === '3'" color="orange">部分完成</a-tag>
+          <a-tag v-else-if="model.status === '4'" color="red">审核不通过</a-tag>
+          <a-tag v-else-if="model.status === '9'" color="orange">审核中</a-tag>
+          <a-tag v-else>{{ model.status }}</a-tag>
+        </span>
+        <span class="meta-item" v-if="billType === '采购订单' && model.execStatus !== null && model.execStatus !== undefined">
+          <span class="meta-label">执行状态：</span>
+          <a-tag color="blue">{{ formatExecStatus(model.execStatus) }}</a-tag>
+        </span>
+        <span class="meta-item" v-if="model.isValid === 1 || model.isValid === '1' || model.deleteFlag === '1'">
+          <a-tag color="red">已失效</a-tag>
+        </span>
+        <span class="meta-item" v-if="model.creatorName">
+          <span class="meta-label">创建人：</span>{{ model.creatorName }}
+        </span>
+        <span class="meta-item" v-if="model.createTimeStr || model.operTimeStr">
+          <span class="meta-label">创建时间：</span>{{ model.createTimeStr || model.operTimeStr }}
+        </span>
+        <span class="meta-item" v-if="model.updateTimeStr">
+          <span class="meta-label">更新时间：</span>{{ model.updateTimeStr }}
+        </span>
+      </div>
+      <a-alert
+        v-if="model && model.status === '4' && model.auditRemark"
+        type="error"
+        show-icon
+        style="margin-bottom: 12px;"
+        :message="'审核不通过原因：' + model.auditRemark"
+      />
       <!--零售出库-->
       <template v-if="billType === '零售出库'">
         <section ref="print" id="retailOutPrint">
@@ -220,19 +257,10 @@
       <template v-else-if="billType === '请购单'">
         <section ref="print" id="purchaseApplyPrint">
           <a-row class="form-row" :gutter="24">
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-                {{model.operTimeStr}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
+            <a-col :span="8">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="请购单号">
                 {{model.number}}
               </a-form-item>
-            </a-col>
-            <a-col :span="6">
-            </a-col>
-            <a-col :span="6">
             </a-col>
           </a-row>
           <div :style="tableWidth">
@@ -273,19 +301,14 @@
         <section ref="print" id="purchaseOrderPrint">
           <a-row class="form-row" :gutter="24">
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="供应商">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="采购单号">
                 <a-input v-decorator="['id']" hidden/>
-                {{model.organName}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-                {{model.operTimeStr}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
                 {{model.number}}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="供应商">
+                {{model.organName || '-'}}
               </a-form-item>
             </a-col>
             <a-col :span="6" v-if="model.linkApply">
@@ -293,9 +316,32 @@
                 <a @click="myHandleDetail(model.linkApply)">{{model.linkApply}}</a>
               </a-form-item>
             </a-col>
-            <a-col :span="6" v-if="model.linkNumber">
-              <a-form-item v-if="purchaseBySaleFlag" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联订单">
+            <a-col :span="6" v-if="model.linkNumber && purchaseBySaleFlag">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联销售单">
                 {{model.linkNumber}}
+              </a-form-item>
+            </a-col>
+          </a-row>
+          <a-row class="form-row" :gutter="24" v-if="model.purchaseChannel || model.purchasePlatform || model.externalOrderNo || model.deliveryMethod || model.expressCompany || model.trackingNo">
+            <a-col :span="6" v-if="model.purchaseChannel">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="购买途径">
+                {{ formatPurchaseChannel(model.purchaseChannel) }}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6" v-if="model.purchasePlatform">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="采购平台">
+                {{ model.purchasePlatform }}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6" v-if="model.externalOrderNo">
+              <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 7 }}" :wrapperCol="{xs: { span: 24 },sm: { span: 16 }}" label="外部订单号">
+                {{ model.externalOrderNo }}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6" v-if="model.deliveryMethod || model.expressCompany || model.trackingNo">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="物流/配送">
+                <span v-if="model.deliveryMethod === 'SUPPLIER_DELIVERY'">供应商送货上门</span>
+                <span v-else>{{ [model.expressCompany, model.trackingNo].filter(Boolean).join(' / ') || '-' }}</span>
               </a-form-item>
             </a-col>
           </a-row>
@@ -319,43 +365,38 @@
             </a-table>
           </div>
           <a-row class="form-row" :gutter="24">
-            <a-col :lg="24" :md="24" :sm="24">
-              <a-form-item :labelCol="labelCol" :wrapperCol="{xs: { span: 24 },sm: { span: 24 }}" label="" style="padding:20px 10px;">
+            <a-col :lg="18" :md="18" :sm="24">
+              <a-form-item :labelCol="labelCol" :wrapperCol="{xs: { span: 24 },sm: { span: 24 }}" label="" style="padding:12px 10px;">
                 {{model.remark}}
               </a-form-item>
             </a-col>
+            <a-col :lg="6" :md="6" :sm="24">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="金额合计" style="padding:12px 10px;">
+                <b style="color:#1890ff;">{{ model.totalPrice != null ? Math.abs(Number(model.totalPrice)) : 0 }}</b>
+              </a-form-item>
+            </a-col>
           </a-row>
-          <a-row class="form-row" :gutter="24">
-            <a-col :span="6">
+          <a-row class="form-row" :gutter="24" v-if="Number(model.discount) > 0 || Number(model.discountMoney) > 0 || Number(model.changeAmount) > 0">
+            <a-col :span="6" v-if="Number(model.discount) > 0">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="优惠率">
                 {{model.discount}}%
               </a-form-item>
             </a-col>
-            <a-col :span="6">
+            <a-col :span="6" v-if="Number(model.discountMoney) > 0">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="付款优惠">
                 {{model.discountMoney}}
               </a-form-item>
             </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 6 }}" :wrapperCol="wrapperCol" label="优惠后金额">
-                {{model.discountLastMoney}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6"></a-col>
-          </a-row>
-          <a-row class="form-row" :gutter="24">
-            <a-col :span="6">
+            <a-col :span="6" v-if="model.accountName && Number(model.changeAmount) > 0">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="结算账户">
                 {{model.accountName}}
               </a-form-item>
             </a-col>
-            <a-col :span="6">
+            <a-col :span="6" v-if="Number(model.changeAmount) > 0">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="支付订金">
                 {{model.changeAmount}}
               </a-form-item>
             </a-col>
-            <a-col :span="6"></a-col>
-            <a-col :span="6"></a-col>
           </a-row>
         </section>
       </template>
@@ -364,24 +405,47 @@
         <section ref="print" id="purchaseInPrint">
           <a-row class="form-row" :gutter="24">
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="供应商">
-                <a-input v-decorator="['id']" hidden/>
-                {{model.organName}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-                {{model.operTimeStr}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="入库单号">
+                <a-input v-decorator="['id']" hidden/>
                 {{model.number}}
               </a-form-item>
             </a-col>
             <a-col :span="6">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="采购单号">
-                <a @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+                <a v-if="model.linkNumber" @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+                <span v-else>-</span>
+              </a-form-item>
+            </a-col>
+            <a-col :span="6" v-if="model.linkApply">
+              <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 6 }}" :wrapperCol="wrapperCol" label="关联请购单">
+                <a @click="myHandleDetail(model.linkApply)">{{model.linkApply}}</a>
+              </a-form-item>
+            </a-col>
+            <a-col :span="6">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="供应商">
+                {{model.organName || '-'}}
+              </a-form-item>
+            </a-col>
+          </a-row>
+          <a-row class="form-row" :gutter="24" v-if="model.deliveryMethod || model.expressCompany || model.trackingNo || model.receivedTrackingNo || model.trackingDiffRemark">
+            <a-col :span="6" v-if="model.deliveryMethod">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="收货方式">
+                {{ model.deliveryMethod === 'SUPPLIER_DELIVERY' ? '供应商送货上门' : '快递物流' }}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6" v-if="model.expressCompany || model.trackingNo">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="预期物流">
+                {{ [model.expressCompany, model.trackingNo].filter(Boolean).join(' / ') }}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6" v-if="model.receivedTrackingNo">
+              <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 7 }}" :wrapperCol="{xs: { span: 24 },sm: { span: 16 }}" label="实收快递单号">
+                {{ model.receivedTrackingNo }}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6" v-if="model.trackingDiffRemark">
+              <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 7 }}" :wrapperCol="{xs: { span: 24 },sm: { span: 16 }}" label="差异说明">
+                {{ model.trackingDiffRemark }}
               </a-form-item>
             </a-col>
           </a-row>
@@ -478,24 +542,20 @@
         <section ref="print" id="purchaseBackPrint">
           <a-row class="form-row" :gutter="24">
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="供应商">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="退货单号">
                 <a-input v-decorator="['id']" hidden/>
-                {{model.organName}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-                {{model.operTimeStr}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
                 {{model.number}}
               </a-form-item>
             </a-col>
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单据">
-                <a @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="供应商">
+                {{model.organName || '-'}}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="入库单号">
+                <a v-if="model.linkNumber" @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+                <span v-else>-</span>
               </a-form-item>
             </a-col>
           </a-row>
@@ -573,24 +633,19 @@
         <section ref="print" id="saleOrderPrint">
           <a-row class="form-row" :gutter="24">
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="客户">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="销售单号">
                 <a-input v-decorator="['id']" hidden/>
-                {{model.organName}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-                {{model.operTimeStr}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
                 {{model.number}}
               </a-form-item>
             </a-col>
             <a-col :span="6">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="客户">
+                {{model.organName || '-'}}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="销售人员">
-                {{model.salesManStr}}
+                {{model.salesManStr || '-'}}
               </a-form-item>
             </a-col>
           </a-row>
@@ -659,24 +714,20 @@
         <section ref="print" id="saleOutPrint">
           <a-row class="form-row" :gutter="24">
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="客户">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="出库单号">
                 <a-input v-decorator="['id']" hidden/>
-                {{model.organName}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-                {{model.operTimeStr}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
                 {{model.number}}
               </a-form-item>
             </a-col>
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联订单">
-                <a @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="客户">
+                {{model.organName || '-'}}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="销售单号">
+                <a v-if="model.linkNumber" @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+                <span v-else>-</span>
               </a-form-item>
             </a-col>
           </a-row>
@@ -778,24 +829,20 @@
         <section ref="print" id="saleBackPrint">
           <a-row class="form-row" :gutter="24">
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="客户">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="退货单号">
                 <a-input v-decorator="['id']" hidden/>
-                {{model.organName}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-                {{model.operTimeStr}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
                 {{model.number}}
               </a-form-item>
             </a-col>
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单据">
-                <a @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="客户">
+                {{model.organName || '-'}}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="出库单号">
+                <a v-if="model.linkNumber" @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+                <span v-else>-</span>
               </a-form-item>
             </a-col>
           </a-row>
@@ -876,27 +923,23 @@
         <section ref="print" id="otherInPrint">
           <a-row class="form-row" :gutter="24">
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="供应商">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="入库单号">
                 <a-input v-decorator="['id']" hidden/>
-                {{model.organName}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-                {{model.operTimeStr}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
                 {{model.number}}
               </a-form-item>
             </a-col>
             <a-col :span="6">
-              <a-form-item v-if="model.billType" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单据">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="供应商">
+                {{model.organName || '-'}}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6">
+              <a-form-item v-if="model.billType" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单号">
                 {{model.linkNumber}} {{model.billType}}
               </a-form-item>
-              <a-form-item v-if="!model.billType" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单据">
-                <a @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+              <a-form-item v-if="!model.billType" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单号">
+                <a v-if="model.linkNumber" @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+                <span v-else>-</span>
               </a-form-item>
             </a-col>
           </a-row>
@@ -933,27 +976,23 @@
         <section ref="print" id="otherOutPrint">
           <a-row class="form-row" :gutter="24">
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="客户">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="出库单号">
                 <a-input v-decorator="['id']" hidden/>
-                {{model.organName}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-                {{model.operTimeStr}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
                 {{model.number}}
               </a-form-item>
             </a-col>
             <a-col :span="6">
-              <a-form-item v-if="model.billType" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单据">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="客户">
+                {{model.organName || '-'}}
+              </a-form-item>
+            </a-col>
+            <a-col :span="6">
+              <a-form-item v-if="model.billType" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单号">
                 {{model.linkNumber}} {{model.billType}}
               </a-form-item>
-              <a-form-item v-if="!model.billType" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单据">
-                <a @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+              <a-form-item v-if="!model.billType" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单号">
+                <a v-if="model.linkNumber" @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
+                <span v-else>-</span>
               </a-form-item>
             </a-col>
           </a-row>
@@ -989,18 +1028,11 @@
       <template v-else-if="billType === '调拨出库'">
         <section ref="print" id="allocationOutPrint">
           <a-row class="form-row" :gutter="24">
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-                {{model.operTimeStr}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
+            <a-col :span="8">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="调拨单号">
                 {{model.number}}
               </a-form-item>
             </a-col>
-            <a-col :span="6"></a-col>
-            <a-col :span="6"></a-col>
           </a-row>
           <div :style="tableWidth">
             <a-table
@@ -1034,18 +1066,11 @@
       <template v-else-if="billType === '组装单'">
         <section ref="print" id="assemblePrint">
           <a-row class="form-row" :gutter="24">
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-                {{model.operTimeStr}}
-              </a-form-item>
-            </a-col>
-            <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
+            <a-col :span="8">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="组装单号">
                 {{model.number}}
               </a-form-item>
             </a-col>
-            <a-col :span="6"></a-col>
-            <a-col :span="6"></a-col>
           </a-row>
           <div :style="tableWidth">
             <a-table
@@ -1183,6 +1208,7 @@
     <bill-print-iframe ref="modalDetail"></bill-print-iframe>
     <bill-print-pro-iframe ref="modalProDetail"></bill-print-pro-iframe>
     <financial-detail ref="financialDetailModal"></financial-detail>
+    <purchase-order-print-modal ref="poPrintModal"></purchase-order-print-modal>
   </j-modal>
 </template>
 
@@ -1193,6 +1219,7 @@
   import { getMpListShort, getCheckFlag, exportXlsPost } from "@/utils/util"
   import BillPrintIframe from './BillPrintIframe'
   import BillPrintProIframe from './BillPrintProIframe'
+  import PurchaseOrderPrintModal from './PurchaseOrderPrintModal'
   import FinancialDetail from '../../financial/dialog/FinancialDetail'
   import JUpload from '@/components/jeecg/JUpload'
   import Vue from 'vue'
@@ -1201,6 +1228,7 @@
     components: {
       BillPrintIframe,
       BillPrintProIframe,
+      PurchaseOrderPrintModal,
       FinancialDetail,
       JUpload
     },
@@ -1220,6 +1248,7 @@
         financialBillNoList: [],
         /* 原始反审核是否开启 */
         checkFlag: true,
+        auditLoading: false,
         /* 是否显示打印按钮 */
         isShowPrintBtn: true,
         tableWidth: {
@@ -1301,6 +1330,7 @@
         ],
         purchaseApplyColumns: [
           { title: '条码', dataIndex: 'barCode'},
+          { title: '默认供应商', dataIndex: 'defaultSupplierName'},
           { title: '名称', dataIndex: 'name'},
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
@@ -1617,6 +1647,20 @@
         ]
       }
     },
+    computed: {
+      canAuditInDetail () {
+        if (!this.model || !this.model.id) return false
+        if (this.model.status !== '0' && this.model.status !== '4') return false
+        if (this.model.deleteFlag === '1' || this.model.isValid === 1 || this.model.isValid === '1') return false
+        return !!this.checkFlag
+      },
+      detailAuditBtnText () {
+        if (this.billType === '请购单') return '审核并转采购订单'
+        if (this.billType === '采购订单') return '审核并转采购入库'
+        if (this.billType === '采购入库') return '审核入库'
+        return '审核'
+      }
+    },
     created () {
       let realScreenWidth = window.screen.width
       this.width = realScreenWidth<1500?'1200px':'1600px'
@@ -1686,20 +1730,13 @@
           if(ds[i].brand) {
             needAddkeywords.push('brand')
           }
-          if(ds[i].mfrs) {
-            needAddkeywords.push('mfrs')
+          if(ds[i].color) {
+            needAddkeywords.push('color')
           }
-          if(ds[i].otherField1) {
-            needAddkeywords.push('otherField1')
-          }
-          if(ds[i].otherField2) {
-            needAddkeywords.push('otherField2')
-          }
-          if(ds[i].otherField3) {
-            needAddkeywords.push('otherField3')
-          }
-          if(ds[i].taxRate) {
+          if(ds[i].taxRate && Number(ds[i].taxRate) > 0) {
             needAddkeywords.push('taxRate')
+            needAddkeywords.push('taxMoney')
+            needAddkeywords.push('taxLastMoney')
           }
           if(ds[i].remark) {
             needAddkeywords.push('remark')
@@ -1724,9 +1761,9 @@
           }
         }]
         for(let i=0; i<this.defColumns.length; i++){
-          //移除列
+          //移除默认隐藏列（无值不展示，废弃字段永不展示）
           let needRemoveKeywords = ['finishNumber','finishPurchaseNumber','snList','batchNumber','expirationDate','sku',
-            'weight','position','brand','mfrs','otherField1','otherField2','otherField3','taxRate','remark']
+            'weight','position','color','brand','mfrs','otherField1','otherField2','otherField3','taxRate','taxMoney','taxLastMoney','remark']
           if(needRemoveKeywords.indexOf(this.defColumns[i].dataIndex)===-1) {
             let info = {}
             info.title = this.defColumns[i].title
@@ -1886,6 +1923,128 @@
       handleCancel() {
         this.close()
       },
+      handleFastPrint() {
+        const esc = (v) => String(v == null ? '' : v)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        const cols = (this.columns || []).filter(c => c && c.title)
+        const headHtml = cols.map(c => `<th>${esc(c.title)}</th>`).join('')
+        const bodyHtml = (this.dataSource || []).map((row, idx) => {
+          const tds = cols.map(c => {
+            if (!c.dataIndex && c.title === '#') {
+              const isLast = !row.mType && idx === this.dataSource.length - 1
+              return `<td>${isLast ? '' : (idx + 1)}</td>`
+            }
+            return `<td>${esc(row[c.dataIndex])}</td>`
+          }).join('')
+          return `<tr>${tds}</tr>`
+        }).join('')
+        const metaParts = [
+          `单号：${esc(this.model.number)}`,
+          this.model.organName ? `往来单位：${esc(this.model.organName)}` : '',
+          `创建时间：${esc(this.model.createTimeStr || this.model.operTimeStr)}`,
+          this.model.creatorName ? `制单人：${esc(this.model.creatorName)}` : '',
+          this.model.linkNumber ? `关联单号：${esc(this.model.linkNumber)}` : ''
+        ].filter(Boolean)
+        const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>${esc(this.billType)}_${esc(this.model.number)}</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm; }
+  body { margin: 0; font-family: "Microsoft YaHei", "SimSun", sans-serif; color: #000; font-size: 12px; }
+  h2 { text-align: center; margin: 0 0 12px; font-size: 18px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 10px; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #333; padding: 5px 6px; text-align: center; word-break: break-all; }
+  th { background: #f5f5f5; font-weight: 700; }
+  .remark { margin-top: 10px; font-size: 12px; }
+</style>
+</head>
+<body>
+  <h2>${esc(this.billType)}</h2>
+  <div class="meta">${metaParts.map(p => `<span>${p}</span>`).join('')}</div>
+  <table><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table>
+  ${this.model.remark ? `<div class="remark">备注：${esc(this.model.remark)}</div>` : ''}
+</body>
+</html>`
+        const win = window.open('', '_blank', 'width=1000,height=720')
+        if (!win) {
+          this.$message.warning('浏览器拦截了打印弹窗，请允许本站点弹出窗口后重试')
+          return
+        }
+        win.document.open()
+        win.document.write(html)
+        win.document.close()
+        win.focus()
+        setTimeout(() => { win.print() }, 120)
+      },
+      openFormalPoPrint() {
+        const items = (this.dataSource || [])
+          .filter(r => r && r.barCode)
+          .map(r => ({
+            ...r,
+            supplierName: (this.billType === '采购订单' ? this.model.organName : '') || r.defaultSupplierName || '未指定供应商',
+            billNumber: this.model.number || ''
+          }))
+        if (!items.length) {
+          this.$message.warning('当前单据没有可生成的商品明细')
+          return
+        }
+        this.$refs.poPrintModal.open({
+          items,
+          defaultSupplier: this.billType === '采购订单' ? (this.model.organName || '') : '',
+          billNo: this.billType === '采购订单' ? (this.model.number || '') : '',
+          maker: this.model.creatorName || ''
+        })
+      },
+      handleDetailAudit() {
+        if (!this.canAuditInDetail) return
+        if (this.billType === '采购入库' && this.$listeners && this.$listeners['audit-purchase-in']) {
+          this.$emit('audit-purchase-in', this.model)
+          return
+        }
+        const billNo = this.model.number || ''
+        const passHintMap = {
+          '请购单': '审核通过后将自动按每条物料生成独立采购订单（不合并）。',
+          '采购订单': '审核通过后将自动生成待收货采购入库单。'
+        }
+        this.$auditDecision({
+          title: `${this.detailAuditBtnText} — ${billNo}`,
+          passHint: passHintMap[this.billType] || `确认审核通过单据 ${billNo} 吗？`,
+          onConfirm: ({ status, auditRemark }) => {
+            this.auditLoading = true
+            return postAction(this.url.batchSetStatusUrl, {
+              status: status,
+              ids: String(this.model.id),
+              auditRemark: status === '4' ? auditRemark : ''
+            }).finally(() => {
+              this.auditLoading = false
+            })
+          },
+          onSuccess: ({ status }) => {
+            this.$message.success(status === '4' ? '已标记为审核不通过' : `${this.detailAuditBtnText}成功`)
+            this.$emit('ok')
+            this.show(this.model, this.billType, this.prefixNo)
+          }
+        })
+      },
+      formatExecStatus(val) {
+        const key = String(val)
+        const map = {
+          '0': '待采购',
+          '1': '采购中',
+          '2': '已入库',
+          '3': '已发货',
+          '4': '部分入库'
+        }
+        return map[key] || val || '-'
+      },
+      formatPurchaseChannel(val) {
+        if (val === 'SUPPLIER') return '供应商直采'
+        if (val === 'ECOMMERCE') return '电商平台采购'
+        return val || '-'
+      },
       close() {
         this.$emit('close')
         this.visible = false
@@ -1959,15 +2118,24 @@
       //请购单
       applyExportExcel() {
         let list = []
-        let head = '条码,名称,规格,型号,颜色,' + this.otherFieldTitle + ',单位,多属性,原数量,已采购,数量,备注'
+        let head = '条码,默认供应商,名称,规格,型号,品牌,单位,数量,单价,金额,备注'
         for (let i = 0; i < this.dataSource.length; i++) {
-          let item = []
           let ds = this.dataSource[i]
-          item.push(ds.barCode, ds.name, ds.standard, ds.model, ds.color, ds.otherField1, ds.otherField2, ds.otherField3, ds.unit, ds.sku,
-            ds.preNumber, ds.finishNumber, ds.operNumber, ds.remark)
-          list.push(item)
+          list.push([
+            ds.barCode,
+            ds.defaultSupplierName || '',
+            ds.name,
+            ds.standard,
+            ds.model,
+            ds.brand,
+            ds.unit,
+            ds.operNumber,
+            ds.unitPrice,
+            ds.allPrice,
+            ds.remark
+          ])
         }
-        let tip = '单据日期：' + this.model.operTimeStr + ' ' + '单据编号：' + this.model.number
+        let tip = '创建时间：' + (this.model.createTimeStr || this.model.operTimeStr) + ' ' + '请购单号：' + this.model.number
         exportXlsPost(this.billType + '_' + this.model.number, '单据导出', head, tip, list)
       },
       //采购订单|销售订单
@@ -2090,6 +2258,21 @@
 </script>
 
 <style scoped>
+  .bill-meta-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    padding: 8px 14px;
+    margin-bottom: 12px;
+    background: #fafafa;
+    border: 1px solid #f0f0f0;
+    border-radius: 4px;
+    font-size: 13px;
+  }
+  .bill-meta-bar .meta-label {
+    color: #8c8c8c;
+  }
   .item-info {
     float:left;
     width:30px;

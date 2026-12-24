@@ -450,6 +450,13 @@ public class MaterialService {
     public List<MaterialVo4Unit> findBySelectWithBarCode(Long categoryId, String q, String standardOrModel, String color,
                                                          String brand, String mfrs, String otherField1, String otherField2, String otherField3,
                                                          String enableSerialNumber, String enableBatchNumber, String materialType, Integer offset, Integer rows) throws Exception{
+        return findBySelectWithBarCode(categoryId, q, standardOrModel, color, brand, mfrs, otherField1, otherField2, otherField3,
+                enableSerialNumber, enableBatchNumber, materialType, null, offset, rows);
+    }
+
+    public List<MaterialVo4Unit> findBySelectWithBarCode(Long categoryId, String q, String standardOrModel, String color,
+                                                         String brand, String mfrs, String otherField1, String otherField2, String otherField3,
+                                                         String enableSerialNumber, String enableBatchNumber, String materialType, Long defaultSupplierId, Integer offset, Integer rows) throws Exception{
         List<MaterialVo4Unit> list =null;
         try{
             List<Long> idList = new ArrayList<>();
@@ -462,7 +469,7 @@ public class MaterialService {
                 q = q.trim();
             }
             list=  materialMapperEx.findBySelectWithBarCode(idList, q, standardOrModel, color, brand, mfrs,
-                    otherField1, otherField2, otherField3, enableSerialNumber, enableBatchNumber, materialType, offset, rows);
+                    otherField1, otherField2, otherField3, enableSerialNumber, enableBatchNumber, materialType, defaultSupplierId, offset, rows);
         }catch(Exception e){
             JshException.readFail(logger, e);
         }
@@ -479,6 +486,13 @@ public class MaterialService {
     public int findBySelectWithBarCodeCount(Long categoryId, String q, String standardOrModel, String color,
                                             String brand, String mfrs, String otherField1, String otherField2, String otherField3,
                                             String enableSerialNumber, String enableBatchNumber, String materialType) throws Exception{
+        return findBySelectWithBarCodeCount(categoryId, q, standardOrModel, color, brand, mfrs, otherField1, otherField2, otherField3,
+                enableSerialNumber, enableBatchNumber, materialType, null);
+    }
+
+    public int findBySelectWithBarCodeCount(Long categoryId, String q, String standardOrModel, String color,
+                                            String brand, String mfrs, String otherField1, String otherField2, String otherField3,
+                                            String enableSerialNumber, String enableBatchNumber, String materialType, Long defaultSupplierId) throws Exception{
         int result=0;
         try{
             List<Long> idList = new ArrayList<>();
@@ -490,7 +504,7 @@ public class MaterialService {
                 q = q.replace("'", "");
             }
             result = materialMapperEx.findBySelectWithBarCodeCount(idList, q, standardOrModel, color, brand, mfrs,
-                    otherField1, otherField2, otherField3, enableSerialNumber, enableBatchNumber, materialType);
+                    otherField1, otherField2, otherField3, enableSerialNumber, enableBatchNumber, materialType, defaultSupplierId);
         }catch(Exception e){
             logger.error("异常码[{}],异常提示[{}],异常[{}]",
                     ExceptionConstants.DATA_READ_FAIL_CODE,ExceptionConstants.DATA_READ_FAIL_MSG,e);
