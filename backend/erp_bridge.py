@@ -168,10 +168,18 @@ def ensure_erp_depots(token: str) -> Dict[str, Any]:
     return res["data"]
 
 
-def search_erp_materials(token: str, q: str = "", depot_id: Optional[int] = None, limit: int = 30) -> List[Dict[str, Any]]:
+def search_erp_materials(
+    token: str,
+    q: str = "",
+    depot_id: Optional[int] = None,
+    limit: int = 30,
+    material_type: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     params: Dict[str, Any] = {"q": q, "limit": limit}
     if depot_id is not None:
         params["depotId"] = depot_id
+    if material_type:
+        params["materialType"] = material_type
     res = _erp_get("/bridge/materials/search", token=token, params=params)
     if res.get("code") != 200:
         return []

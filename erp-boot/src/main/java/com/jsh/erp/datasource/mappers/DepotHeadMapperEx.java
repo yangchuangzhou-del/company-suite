@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Description
@@ -22,6 +23,7 @@ public interface DepotHeadMapperEx {
             @Param("hasDebt") String hasDebt,
             @Param("hasLastDebt") String hasLastDebt,
             @Param("statusArray") String[] statusArray,
+            @Param("execStatusArray") String[] execStatusArray,
             @Param("purchaseStatusArray") String[] purchaseStatusArray,
             @Param("number") String number,
             @Param("linkApply") String linkApply,
@@ -36,12 +38,18 @@ public interface DepotHeadMapperEx {
             @Param("depotArray") String[] depotArray,
             @Param("accountId") Long accountId,
             @Param("salesMan") String salesMan,
-            @Param("remark") String remark);
+            @Param("remark") String remark,
+            @Param("isValid") String isValid,
+            @Param("dateField") String dateField,
+            @Param("trackingNo") String trackingNo);
 
     List<MaterialsListVo> findMaterialsListMapByHeaderIdList(
             @Param("idList") List<Long> idList);
 
     List<MaterialCountVo> getMaterialCountListByHeaderIdList(
+            @Param("idList") List<Long> idList);
+
+    List<Map<String, Object>> findDepotInfoListByHeaderIdList(
             @Param("idList") List<Long> idList);
 
     List<DepotHeadVo4InDetail> findInOutDetail(

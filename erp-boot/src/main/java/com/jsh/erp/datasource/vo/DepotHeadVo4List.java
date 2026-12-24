@@ -15,6 +15,18 @@ public class DepotHeadVo4List extends DepotHead{
 
     private String accountName;
 
+    private Long depotId;
+
+    private String depotName;
+
+    private String linkDeliveryMethod;
+
+    private String linkExpressCompany;
+
+    private String linkTrackingNo;
+
+    private String poLinkApply;
+
     private String allocationProjectName;
 
     private String materialsList;
@@ -22,6 +34,10 @@ public class DepotHeadVo4List extends DepotHead{
     private String salesManStr;
 
     private String operTimeStr;
+
+    private String createTimeStr;
+
+    private String updateTimeStr;
 
     private BigDecimal finishDebt;
 
@@ -138,6 +154,22 @@ public class DepotHeadVo4List extends DepotHead{
 
     public void setOperTimeStr(String operTimeStr) {
         this.operTimeStr = operTimeStr;
+    }
+
+    public String getCreateTimeStr() {
+        return createTimeStr;
+    }
+
+    public void setCreateTimeStr(String createTimeStr) {
+        this.createTimeStr = createTimeStr;
+    }
+
+    public String getUpdateTimeStr() {
+        return updateTimeStr;
+    }
+
+    public void setUpdateTimeStr(String updateTimeStr) {
+        this.updateTimeStr = updateTimeStr;
     }
 
     public BigDecimal getFinishDebt() {
@@ -266,5 +298,53 @@ public class DepotHeadVo4List extends DepotHead{
 
     public void setPhoneNum(String phoneNum) {
         this.phoneNum = phoneNum;
+    }
+
+    public Long getDepotId() {
+        return depotId;
+    }
+
+    public void setDepotId(Long depotId) {
+        this.depotId = depotId;
+    }
+
+    public String getDepotName() {
+        return depotName;
+    }
+
+    public void setDepotName(String depotName) {
+        this.depotName = depotName;
+    }
+
+    public String getLinkDeliveryMethod() {
+        return linkDeliveryMethod;
+    }
+
+    public void setLinkDeliveryMethod(String linkDeliveryMethod) {
+        this.linkDeliveryMethod = linkDeliveryMethod;
+    }
+
+    public String getLinkExpressCompany() {
+        return linkExpressCompany;
+    }
+
+    public void setLinkExpressCompany(String linkExpressCompany) {
+        this.linkExpressCompany = linkExpressCompany;
+    }
+
+    public String getLinkTrackingNo() {
+        return linkTrackingNo;
+    }
+
+    public void setLinkTrackingNo(String linkTrackingNo) {
+        this.linkTrackingNo = linkTrackingNo;
+    }
+
+    public String getPoLinkApply() {
+        return poLinkApply;
+    }
+
+    public void setPoLinkApply(String poLinkApply) {
+        this.poLinkApply = poLinkApply;
     }
 }

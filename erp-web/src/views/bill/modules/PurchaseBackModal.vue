@@ -26,7 +26,7 @@
         <a-row class="form-row" :gutter="24">
           <a-col :lg="6" :md="12" :sm="24">
             <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="供应商">
-              <a-select placeholder="请选择供应商" v-decorator="[ 'organId', validatorRules.organId ]" :disabled="!rowCanEdit"
+              <a-select placeholder="请选择供应商（选填）" allowClear v-decorator="[ 'organId', validatorRules.organId ]" :disabled="!rowCanEdit"
                 :dropdownMatchSelectWidth="false" showSearch optionFilterProp="children" @search="handleSearchSupplier">
                 <div slot="dropdownRender" slot-scope="menu">
                   <v-nodes :vnodes="menu" />
@@ -40,19 +40,14 @@
               </a-select>
             </a-form-item>
           </a-col>
-          <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-              <j-date v-decorator="['operTime', validatorRules.operTime]" :show-time="true"/>
+          <a-col :lg="6" :md="12" :sm="24" v-show="action !== 'add'">
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="退货单号">
+              <a-input placeholder="请输入退货单号" v-decorator.trim="[ 'number', validatorRules.number ]" / :readOnly="true">
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
-              <a-input placeholder="请输入单据编号" v-decorator.trim="[ 'number', validatorRules.number ]" />
-            </a-form-item>
-          </a-col>
-          <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单据">
-              <a-input-search placeholder="请选择关联单据" v-decorator="[ 'linkNumber' ]" @search="onSearchLinkNumber" :readOnly="true"/>
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="入库单号">
+              <a-input-search placeholder="请选择入库单号" v-decorator="[ 'linkNumber' ]" @search="onSearchLinkNumber" :readOnly="true"/>
             </a-form-item>
           </a-col>
         </a-row>
@@ -71,19 +66,6 @@
           @valueChange="onValueChange"
           @added="onAdded"
           @deleted="onDeleted">
-          <template #buttonAfter>
-            <a-row v-if="rowCanEdit" :gutter="24" style="float:left;padding-bottom:5px;padding-right:8px" data-step="4" data-title="扫码录入" data-intro="此功能支持扫码枪扫描商品条码进行录入">
-              <a-col v-if="scanStatus" :md="6" :sm="24">
-                <a-button @click="scanEnter" style="margin-right: 8px">扫码录入</a-button>
-              </a-col>
-              <a-col v-if="!scanStatus" :md="16" :sm="24" style="padding: 0 6px 0 12px">
-                <a-input placeholder="请扫条码或序列号并回车" v-model="scanBarCode" @pressEnter="scanPressEnter" ref="scanBarCode"/>
-              </a-col>
-              <a-col v-if="!scanStatus" :md="6" :sm="24" style="padding: 0px 12px 0 0">
-                <a-button @click="stopScan" style="margin-right: 8px">收起扫码</a-button>
-              </a-col>
-            </a-row>
-          </template>
           <template #depotBatchSet>
             <a-icon type="down" @click="handleBatchSetDepot" />
           </template>
@@ -100,7 +82,7 @@
             </a-form-item>
           </a-col>
         </a-row>
-        <a-row class="form-row" :gutter="24">
+        <a-row class="form-row" :gutter="24" v-show="false">
           <a-col :lg="6" :md="12" :sm="24">
             <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="优惠率">
               <a-input style="width:80%;" placeholder="请输入优惠率" v-decorator.trim="[ 'discount' ]" suffix="%" @change="onChangeDiscount"/>
@@ -244,7 +226,7 @@
             { title: '仓库名称', key: 'depotId', width: '8%', type: FormTypes.select, placeholder: '请选择${title}', options: [],
               allowSearch:true, validateRules: [{ required: true, message: '${title}不能为空' }]
             },
-            { title: '条码', key: 'barCode', width: '12%', type: FormTypes.popupJsh, kind: 'material', multi: true,
+            { title: '条码', key: 'barCode', width: '12%', type: FormTypes.popupJsh, kind: 'material', materialType: 'MATERIAL', multi: true,
               validateRules: [{ required: true, message: '${title}不能为空' }]
             },
             { title: '名称', key: 'name', width: '10%', type: FormTypes.normal },
@@ -264,14 +246,17 @@
             { title: '多属性', key: 'sku', width: '9%', type: FormTypes.normal },
             { title: '原数量', key: 'preNumber', width: '5%', type: FormTypes.normal },
             { title: '已退货', key: 'finishNumber', width: '5%', type: FormTypes.normal },
-            { title: '数量', key: 'operNumber', width: '5%', type: FormTypes.inputNumber, statistics: true,
-              validateRules: [{ required: true, message: '${title}不能为空' }]
+            { title: '数量', key: 'operNumber', width: '5%', type: FormTypes.inputNumber, statistics: true, isInteger: true,
+              validateRules: [
+                { required: true, message: '${title}不能为空' },
+                { pattern: /^[1-9]\d*$/, message: '${title}必须为正整数' }
+              ]
             },
             { title: '单价', key: 'unitPrice', width: '5%', type: FormTypes.inputNumber},
             { title: '金额', key: 'allPrice', width: '5%', type: FormTypes.inputNumber, statistics: true },
-            { title: '税率', key: 'taxRate', width: '4%', type: FormTypes.inputNumber,placeholder: '%'},
-            { title: '税额', key: 'taxMoney', width: '5%', type: FormTypes.inputNumber, readonly: true, statistics: true },
-            { title: '价税合计', key: 'taxLastMoney', width: '7%', type: FormTypes.inputNumber, statistics: true },
+            { title: '税率', key: 'taxRate', width: '0%', type: FormTypes.hidden },
+            { title: '税额', key: 'taxMoney', width: '0%', type: FormTypes.hidden },
+            { title: '价税合计', key: 'taxLastMoney', width: '0%', type: FormTypes.hidden },
             { title: '备注', key: 'remark', width: '6%', type: FormTypes.input },
             { title: '关联id', key: 'linkId', width: '5%', type: FormTypes.hidden },
             { title: '是否再次编辑', key: 'isEdit', width: '5%', type: FormTypes.hidden },
@@ -290,9 +275,7 @@
             ]
           },
           organId:{
-            rules: [
-              { required: true, message: '请选择供应商!' }
-            ]
+            rules: []
           },
           accountId:{
             rules: [
@@ -348,7 +331,7 @@
           }
           this.fileList = this.model.fileName
           this.$nextTick(() => {
-            this.form.setFieldsValue(pick(this.model,'organId', 'operTime', 'number', 'linkNumber', 'remark',
+            this.form.setFieldsValue(pick(this.model,'organId', 'number', 'linkNumber', 'remark',
               'discount','discountMoney','discountLastMoney','otherMoney','accountId','changeAmount','debt'))
           });
           // 加载子表数据
@@ -445,7 +428,10 @@
             })
           }
           ///给优惠后金额重新赋值
-          allTaxLastMoney = allTaxLastMoney?allTaxLastMoney:0
+          discount = Number(discount || 0)
+          if (isNaN(discount)) discount = 0
+          allTaxLastMoney = Number(allTaxLastMoney || 0)
+          if (isNaN(allTaxLastMoney)) allTaxLastMoney = 0
           let discountMoney = 0
           if(allTaxLastMoney!==0) {
             discountMoney = (discount/100*allTaxLastMoney).toFixed(2)-0

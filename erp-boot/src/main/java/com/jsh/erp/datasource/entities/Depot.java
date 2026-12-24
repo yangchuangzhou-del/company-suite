@@ -29,6 +29,8 @@ public class Depot {
 
     private Boolean isDefault;
 
+    private String depotType;
+
     public Long getId() {
         return id;
     }
@@ -131,5 +133,13 @@ public class Depot {
 
     public void setIsDefault(Boolean isDefault) {
         this.isDefault = isDefault;
+    }
+
+    public String getDepotType() {
+        return depotType;
+    }
+
+    public void setDepotType(String depotType) {
+        this.depotType = depotType == null ? null : depotType.trim();
     }
 }

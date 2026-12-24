@@ -8,6 +8,7 @@
     <result column="default_number" jdbcType="VARCHAR" property="defaultNumber" />
     <result column="number" jdbcType="VARCHAR" property="number" />
     <result column="create_time" jdbcType="TIMESTAMP" property="createTime" />
+    <result column="update_time" jdbcType="TIMESTAMP" property="updateTime" />
     <result column="oper_time" jdbcType="TIMESTAMP" property="operTime" />
     <result column="organ_id" jdbcType="BIGINT" property="organId" />
     <result column="creator" jdbcType="BIGINT" property="creator" />
@@ -31,12 +32,20 @@
     <result column="debt" jdbcType="DECIMAL" property="debt" />
     <result column="last_debt" jdbcType="DECIMAL" property="lastDebt" />
     <result column="status" jdbcType="VARCHAR" property="status" />
+    <result column="exec_status" jdbcType="TINYINT" property="execStatus" />
+    <result column="purchase_channel" jdbcType="VARCHAR" property="purchaseChannel" />
+    <result column="purchase_platform" jdbcType="VARCHAR" property="purchasePlatform" />
+    <result column="external_order_no" jdbcType="VARCHAR" property="externalOrderNo" />
+    <result column="express_company" jdbcType="VARCHAR" property="expressCompany" />
+    <result column="tracking_no" jdbcType="VARCHAR" property="trackingNo" />
+    <result column="delivery_method" jdbcType="VARCHAR" property="deliveryMethod" />
     <result column="purchase_status" jdbcType="VARCHAR" property="purchaseStatus" />
     <result column="source" jdbcType="VARCHAR" property="source" />
     <result column="link_number" jdbcType="VARCHAR" property="linkNumber" />
     <result column="link_apply" jdbcType="VARCHAR" property="linkApply" />
     <result column="tenant_id" jdbcType="BIGINT" property="tenantId" />
     <result column="delete_flag" jdbcType="VARCHAR" property="deleteFlag" />
+    <result column="audit_remark" jdbcType="VARCHAR" property="auditRemark" />
   </resultMap>
   <sql id="Example_Where_Clause">
     <where>
@@ -97,11 +106,12 @@
     </where>
   </sql>
   <sql id="Base_Column_List">
-    id, type, sub_type, default_number, number, create_time, oper_time, organ_id, creator, 
+    id, type, sub_type, default_number, number, create_time, update_time, oper_time, organ_id, creator, 
     account_id, change_amount, back_amount, total_price, pay_type, bill_type, remark, 
     file_name, sales_man, account_id_list, account_money_list, discount, discount_money, 
-    discount_last_money, other_money, deposit, last_deposit, debt, last_debt, status, 
-    purchase_status, source, link_number, link_apply, tenant_id, delete_flag
+    discount_last_money, other_money, deposit, last_deposit, debt, last_debt, status, exec_status,
+    purchase_channel, purchase_platform, external_order_no, express_company, tracking_no, delivery_method,
+    purchase_status, source, link_number, link_apply, tenant_id, delete_flag, audit_remark
   </sql>
   <select id="selectByExample" parameterType="com.jsh.erp.datasource.entities.DepotHeadExample" resultMap="BaseResultMap">
     select
@@ -143,7 +153,7 @@
       account_id_list, account_money_list, discount, 
       discount_money, discount_last_money, other_money, 
       deposit, last_deposit, debt, 
-      last_debt, status, purchase_status, 
+      last_debt, status, exec_status, purchase_status, 
       source, link_number, link_apply, 
       tenant_id, delete_flag)
     values (#{id,jdbcType=BIGINT}, #{type,jdbcType=VARCHAR}, #{subType,jdbcType=VARCHAR}, 
@@ -155,7 +165,7 @@
       #{accountIdList,jdbcType=VARCHAR}, #{accountMoneyList,jdbcType=VARCHAR}, #{discount,jdbcType=DECIMAL}, 
       #{discountMoney,jdbcType=DECIMAL}, #{discountLastMoney,jdbcType=DECIMAL}, #{otherMoney,jdbcType=DECIMAL}, 
       #{deposit,jdbcType=DECIMAL}, #{lastDeposit,jdbcType=DECIMAL}, #{debt,jdbcType=DECIMAL}, 
-      #{lastDebt,jdbcType=DECIMAL}, #{status,jdbcType=VARCHAR}, #{purchaseStatus,jdbcType=VARCHAR}, 
+      #{lastDebt,jdbcType=DECIMAL}, #{status,jdbcType=VARCHAR}, #{execStatus,jdbcType=TINYINT}, #{purchaseStatus,jdbcType=VARCHAR}, 
       #{source,jdbcType=VARCHAR}, #{linkNumber,jdbcType=VARCHAR}, #{linkApply,jdbcType=VARCHAR}, 
       #{tenantId,jdbcType=BIGINT}, #{deleteFlag,jdbcType=VARCHAR})
   </insert>
@@ -248,6 +258,27 @@
       </if>
       <if test="status != null">
         status,
+      </if>
+      <if test="execStatus != null">
+        exec_status,
+      </if>
+      <if test="purchaseChannel != null">
+        purchase_channel,
+      </if>
+      <if test="purchasePlatform != null">
+        purchase_platform,
+      </if>
+      <if test="externalOrderNo != null">
+        external_order_no,
+      </if>
+      <if test="expressCompany != null">
+        express_company,
+      </if>
+      <if test="trackingNo != null">
+        tracking_no,
+      </if>
+      <if test="deliveryMethod != null">
+        delivery_method,
       </if>
       <if test="purchaseStatus != null">
         purchase_status,
@@ -355,6 +386,27 @@
       </if>
       <if test="status != null">
         #{status,jdbcType=VARCHAR},
+      </if>
+      <if test="execStatus != null">
+        #{execStatus,jdbcType=TINYINT},
+      </if>
+      <if test="purchaseChannel != null">
+        #{purchaseChannel,jdbcType=VARCHAR},
+      </if>
+      <if test="purchasePlatform != null">
+        #{purchasePlatform,jdbcType=VARCHAR},
+      </if>
+      <if test="externalOrderNo != null">
+        #{externalOrderNo,jdbcType=VARCHAR},
+      </if>
+      <if test="expressCompany != null">
+        #{expressCompany,jdbcType=VARCHAR},
+      </if>
+      <if test="trackingNo != null">
+        #{trackingNo,jdbcType=VARCHAR},
+      </if>
+      <if test="deliveryMethod != null">
+        #{deliveryMethod,jdbcType=VARCHAR},
       </if>
       <if test="purchaseStatus != null">
         #{purchaseStatus,jdbcType=VARCHAR},
@@ -472,6 +524,9 @@
       <if test="record.status != null">
         status = #{record.status,jdbcType=VARCHAR},
       </if>
+      <if test="record.execStatus != null">
+        exec_status = #{record.execStatus,jdbcType=TINYINT},
+      </if>
       <if test="record.purchaseStatus != null">
         purchase_status = #{record.purchaseStatus,jdbcType=VARCHAR},
       </if>
@@ -489,6 +544,9 @@
       </if>
       <if test="record.deleteFlag != null">
         delete_flag = #{record.deleteFlag,jdbcType=VARCHAR},
+      </if>
+      <if test="record.auditRemark != null">
+        audit_remark = #{record.auditRemark,jdbcType=VARCHAR},
       </if>
     </set>
     <if test="_parameter != null">
@@ -526,6 +584,7 @@
       debt = #{record.debt,jdbcType=DECIMAL},
       last_debt = #{record.lastDebt,jdbcType=DECIMAL},
       status = #{record.status,jdbcType=VARCHAR},
+      exec_status = #{record.execStatus,jdbcType=TINYINT},
       purchase_status = #{record.purchaseStatus,jdbcType=VARCHAR},
       source = #{record.source,jdbcType=VARCHAR},
       link_number = #{record.linkNumber,jdbcType=VARCHAR},
@@ -623,6 +682,27 @@
       <if test="status != null">
         status = #{status,jdbcType=VARCHAR},
       </if>
+      <if test="execStatus != null">
+        exec_status = #{execStatus,jdbcType=TINYINT},
+      </if>
+      <if test="purchaseChannel != null">
+        purchase_channel = #{purchaseChannel,jdbcType=VARCHAR},
+      </if>
+      <if test="purchasePlatform != null">
+        purchase_platform = #{purchasePlatform,jdbcType=VARCHAR},
+      </if>
+      <if test="externalOrderNo != null">
+        external_order_no = #{externalOrderNo,jdbcType=VARCHAR},
+      </if>
+      <if test="expressCompany != null">
+        express_company = #{expressCompany,jdbcType=VARCHAR},
+      </if>
+      <if test="trackingNo != null">
+        tracking_no = #{trackingNo,jdbcType=VARCHAR},
+      </if>
+      <if test="deliveryMethod != null">
+        delivery_method = #{deliveryMethod,jdbcType=VARCHAR},
+      </if>
       <if test="purchaseStatus != null">
         purchase_status = #{purchaseStatus,jdbcType=VARCHAR},
       </if>
@@ -640,6 +720,9 @@
       </if>
       <if test="deleteFlag != null">
         delete_flag = #{deleteFlag,jdbcType=VARCHAR},
+      </if>
+      <if test="auditRemark != null">
+        audit_remark = #{auditRemark,jdbcType=VARCHAR},
       </if>
     </set>
     where id = #{id,jdbcType=BIGINT}
@@ -674,6 +757,7 @@
       debt = #{debt,jdbcType=DECIMAL},
       last_debt = #{lastDebt,jdbcType=DECIMAL},
       status = #{status,jdbcType=VARCHAR},
+      exec_status = #{execStatus,jdbcType=TINYINT},
       purchase_status = #{purchaseStatus,jdbcType=VARCHAR},
       source = #{source,jdbcType=VARCHAR},
       link_number = #{linkNumber,jdbcType=VARCHAR},

@@ -112,6 +112,9 @@
                 #{item}
             </foreach>
         </if>
+        <if test="materialType != null and materialType != '' and materialType != 'ALL'">
+            and ifnull(m.material_type,'PRODUCT') = #{materialType}
+        </if>
         and ifnull(m.delete_flag,'0') !='1'
         group by m.id
         order by m.id desc) tb
@@ -200,6 +203,9 @@
             <if test="deleteFlag != null">
                 delete_flag,
             </if>
+            <if test="materialType != null">
+                material_type,
+            </if>
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
             <if test="id != null">
@@ -277,6 +283,9 @@
             <if test="deleteFlag != null">
                 #{deleteFlag,jdbcType=VARCHAR},
             </if>
+            <if test="materialType != null">
+                #{materialType,jdbcType=VARCHAR},
+            </if>
         </trim>
     </insert>
 
@@ -312,6 +321,9 @@
         <if test="materialParam != null and materialParam !=''">
             <bind name="bindKey" value="'%'+materialParam+'%'"/>
             and (me.bar_code like #{bindKey} or m.name like #{bindKey} or m.standard like #{bindKey} or m.model like #{bindKey} or m.mnemonic like #{bindKey} or m.brand like #{bindKey})
+        </if>
+        <if test="materialType != null and materialType != '' and materialType != 'ALL'">
+            and ifnull(m.material_type,'PRODUCT') = #{materialType}
         </if>
         and ifnull(m.delete_flag,'0') !='1'
         order by m.id desc, me.default_flag desc, me.id asc
@@ -369,6 +381,9 @@
         <if test="enableBatchNumber != null and enableBatchNumber !=''">
             and m.enable_batch_number = #{enableBatchNumber}
         </if>
+        <if test="materialType != null and materialType != '' and materialType != 'ALL'">
+            and ifnull(m.material_type,'PRODUCT') = #{materialType}
+        </if>
         and ifnull(m.delete_flag,'0') !='1'
         ORDER BY m.id desc, me.default_flag desc, me.id asc
         <if test="offset != null and rows != null">
@@ -425,6 +440,9 @@
         </if>
         <if test="enableBatchNumber != null and enableBatchNumber !=''">
             and m.enable_batch_number = #{enableBatchNumber}
+        </if>
+        <if test="materialType != null and materialType != '' and materialType != 'ALL'">
+            and ifnull(m.material_type,'PRODUCT') = #{materialType}
         </if>
         and ifnull(m.delete_flag,'0') !='1'
     </select>
@@ -529,7 +547,7 @@
 
     <update id="batchDeleteMaterialByIds">
         update jsh_material
-        set delete_flag='1'
+        set delete_flag='1', is_valid=1
         where 1=1
         and ifnull(delete_flag,'0') !='1'
         and id in (

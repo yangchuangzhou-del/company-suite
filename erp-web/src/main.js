@@ -40,8 +40,10 @@ import '@/assets/less/JAreaLinkage.less'
 import VueAreaLinkage from 'vue-area-linkage'
 import DictData from '@/components/DictData'
 import DictTag from '@/components/DictTag'
+import openAuditDecision from '@/utils/auditDecision'
 
 Vue.config.productionTip = false
+Vue.prototype.$auditDecision = openAuditDecision
 Vue.component('DictTag', DictTag)
 Vue.use(Storage, config.storageOptions)
 Vue.use(Antd)

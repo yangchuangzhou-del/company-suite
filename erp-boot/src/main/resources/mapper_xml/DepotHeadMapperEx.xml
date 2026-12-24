@@ -14,6 +14,10 @@
         <result column="account_number" jdbcType="VARCHAR" property="accountNumber" />
         <result column="tax_num" jdbcType="VARCHAR" property="taxNum" />
         <result column="phone_num" jdbcType="VARCHAR" property="phoneNum" />
+        <result column="linkDeliveryMethod" jdbcType="VARCHAR" property="linkDeliveryMethod" />
+        <result column="linkExpressCompany" jdbcType="VARCHAR" property="linkExpressCompany" />
+        <result column="linkTrackingNo" jdbcType="VARCHAR" property="linkTrackingNo" />
+        <result column="poLinkApply" jdbcType="VARCHAR" property="poLinkApply" />
     </resultMap>
 
     <resultMap id="ResultWithInfoExMap" type="com.jsh.erp.datasource.vo.DepotHeadVo4InDetail">
@@ -64,7 +68,9 @@
     </resultMap>
 
     <select id="selectByConditionDepotHead" parameterType="com.jsh.erp.datasource.entities.DepotHeadExample" resultMap="ResultMapEx">
-        select jdh.*, s.supplier OrganName, u.username userName, a.name AccountName
+        select jdh.*, s.supplier OrganName, u.username userName, a.name AccountName,
+               po.delivery_method linkDeliveryMethod, po.express_company linkExpressCompany, po.tracking_no linkTrackingNo,
+               po.link_apply poLinkApply
         from (select dh.id
         from jsh_depot_head dh
         left join jsh_depot_item di on dh.id = di.header_id and ifnull(di.delete_flag,'0') !='1'
@@ -81,6 +87,13 @@
             and dh.status in (
             <foreach collection="statusArray" item="status" separator=",">
                 #{status}
+            </foreach>
+            )
+        </if>
+        <if test="execStatusArray != null and execStatusArray !=''">
+            and dh.exec_status in (
+            <foreach collection="execStatusArray" item="execStatus" separator=",">
+                #{execStatus}
             </foreach>
             )
         </if>
@@ -104,10 +117,24 @@
             and dh.link_number like #{bindLinkNumber}
         </if>
         <if test="beginTime != null">
-            and dh.oper_time >= #{beginTime}
+            <choose>
+                <when test="dateField != null and dateField == 'createTime'">
+                    and dh.create_time >= #{beginTime}
+                </when>
+                <otherwise>
+                    and dh.oper_time >= #{beginTime}
+                </otherwise>
+            </choose>
         </if>
         <if test="endTime != null">
-            and dh.oper_time &lt;= #{endTime}
+            <choose>
+                <when test="dateField != null and dateField == 'createTime'">
+                    and dh.create_time &lt;= #{endTime}
+                </when>
+                <otherwise>
+                    and dh.oper_time &lt;= #{endTime}
+                </otherwise>
+            </choose>
         </if>
         <if test="materialParam != null and materialParam !=''">
             <bind name="bindKey" value="'%'+materialParam+'%'"/>
@@ -170,14 +197,29 @@
             <bind name="bindRemark" value="'%'+remark+'%'"/>
             and (dh.remark like #{bindRemark} or di.remark like #{bindRemark})
         </if>
-        and ifnull(dh.delete_flag,'0') !='1'
-        group by dh.id
-        order by dh.id desc) tb
-        left join jsh_depot_head jdh on jdh.id=tb.id and ifnull(jdh.delete_flag,'0') !='1'
+        <if test="trackingNo != null and trackingNo !=''">
+            <bind name="bindTrackingNo" value="'%'+trackingNo+'%'"/>
+            and (dh.tracking_no like #{bindTrackingNo}
+                 or exists (select 1 from jsh_depot_head po2 where po2.number = dh.link_number and ifnull(po2.delete_flag,'0') !='1' and po2.tracking_no like #{bindTrackingNo}))
+        </if>
+        <choose>
+            <when test="isValid != null and isValid == '1'.toString()">
+                and ifnull(dh.delete_flag,'0') = '1'
+            </when>
+            <when test="isValid != null and isValid == 'all'">
+                <!-- 查询全部（含已失效/逻辑删除） -->
+            </when>
+            <otherwise>
+                and ifnull(dh.delete_flag,'0') != '1'
+            </otherwise>
+        </choose>
+        group by dh.id) tb
+        left join jsh_depot_head jdh on jdh.id=tb.id
+        left join jsh_depot_head po on jdh.link_number is not null and jdh.link_number != '' and po.number = jdh.link_number and ifnull(po.delete_flag,'0') !='1'
         left join jsh_supplier s on jdh.organ_id=s.id and ifnull(s.delete_flag,'0') !='1'
         left join jsh_user u on jdh.creator=u.id
         left join jsh_account a on jdh.account_id=a.id and ifnull(a.delete_flag,'0') !='1'
-        order by jdh.id desc
+        order by ifnull(jdh.update_time, jdh.create_time) desc, jdh.id desc
     </select>
 
     <select id="findMaterialsListMapByHeaderIdList" resultType="com.jsh.erp.datasource.vo.MaterialsListVo">
@@ -207,6 +249,23 @@
         </if>
         and ifnull(delete_flag,'0') !='1'
         group by header_id
+    </select>
+
+    <select id="findDepotInfoListByHeaderIdList" resultType="java.util.HashMap">
+        select di.header_id as headerId,
+               min(di.depot_id) as depotId,
+               group_concat(distinct d.name separator ',') as depotName
+        from jsh_depot_item di
+        left join jsh_depot d on di.depot_id = d.id and ifnull(d.delete_flag,'0') !='1'
+        where 1=1
+        <if test="idList.size()>0">
+            and di.header_id in
+            <foreach collection="idList" item="item" index="index" separator="," open="(" close=")">
+                #{item}
+            </foreach>
+        </if>
+        and ifnull(di.delete_flag,'0') !='1'
+        group by di.header_id
     </select>
 
     <select id="findInOutDetail" parameterType="com.jsh.erp.datasource.entities.DepotItemExample" resultMap="ResultWithInfoExMap">
@@ -1103,7 +1162,7 @@
 
     <update id="batchDeleteDepotHeadByIds">
         update jsh_depot_head
-        set delete_flag='1'
+        set delete_flag='1', is_valid=1
         where 1=1
         and id in (
         <foreach collection="ids" item="id" separator=",">

@@ -446,6 +446,7 @@
                             :rows="getPopupJshRows(row)"
                             :kind="col.kind"
                             :multi="col.multi"
+                            :materialType="col.materialType"
                             :value="getPopupJshValue(id)"
                             @change="(v)=>handleChangePopupJshCommon(v,id,row,col,rowIndex)" />
                         </span>
@@ -2114,7 +2115,14 @@
                 }
               }
             })
-            this.statisticsColumns[key] = count.toFixed(2)
+            const targetCol = (this.columns || []).find(c => c.key === key)
+            if (count === '-') {
+              this.statisticsColumns[key] = '-'
+            } else if (targetCol && targetCol.isInteger) {
+              this.statisticsColumns[key] = String(Math.round(count))
+            } else {
+              this.statisticsColumns[key] = count.toFixed(2)
+            }
           }
         }
       },
@@ -2318,7 +2326,17 @@
         if (`${dataset.inputNumber}` === 'true') {
           type = FormTypes.inputNumber
           // 判断输入的值是否匹配数字正则表达式，不匹配就还原
-          if (!/^-?\d+\.?\d*$/.test(value) && (value !== '' && value !== '-')) {
+          if (column && column.isInteger) {
+            if (!/^[1-9]\d*$/.test(value) && value !== '') {
+              change = false
+              value = oldValue
+              target.value = value
+              if (typeof selectionStart === 'number') {
+                target.selectionStart = selectionStart - 1
+                target.selectionEnd = selectionStart - 1
+              }
+            }
+          } else if (!/^-?\d+\.?\d*$/.test(value) && (value !== '' && value !== '-')) {
             change = false
             value = oldValue
             target.value = value

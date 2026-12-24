@@ -8,8 +8,8 @@
           <a-form layout="inline" @keyup.enter.native="searchQuery">
             <a-row :gutter="24">
               <a-col :md="6" :sm="24">
-                <a-form-item label="单据编号" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-input placeholder="请输入单据编号" v-model="queryParam.number"></a-input>
+                <a-form-item label="出库单号" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                  <a-input placeholder="请输入出库单号" v-model="queryParam.number"></a-input>
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
@@ -85,6 +85,7 @@
                       <a-select-option value="0">未审核</a-select-option>
                       <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
                       <a-select-option value="1">已审核</a-select-option>
+                      <a-select-option value="4">审核不通过</a-select-option>
                     </a-select>
                   </a-form-item>
                 </a-col>
@@ -101,9 +102,6 @@
         <div class="table-operator"  style="margin-top: 5px">
           <a-button v-if="btnEnableList.indexOf(1)>-1" @click="myHandleAdd" type="primary" icon="plus">新增</a-button>
           <a-button v-if="inOutManageFlag && btnEnableList.indexOf(1)>-1" @click="handleWaitBill" icon="link">待出库({{waitTotal}})</a-button>
-          <a-button v-if="btnEnableList.indexOf(1)>-1" icon="delete" @click="batchDel">删除</a-button>
-          <a-button v-if="checkFlag && btnEnableList.indexOf(2)>-1" icon="check" @click="batchSetStatus(1)">审核</a-button>
-          <a-button v-if="checkFlag && btnEnableList.indexOf(7)>-1" icon="stop" @click="batchSetStatus(0)">反审核</a-button>
           <a-button v-if="isShowExcel && btnEnableList.indexOf(3)>-1" icon="download" @click="handleExport">导出</a-button>
           <a-popover trigger="click" placement="right">
             <template slot="content">
@@ -145,37 +143,36 @@
             :pagination="ipagination"
             :scroll="scroll"
             :loading="loading"
-            :rowSelection="{selectedRowKeys: selectedRowKeys, onChange: onSelectChange}"
-            :expandedRowKeys="expandedRowKeys"
-            @expand="onExpand"
             @change="handleTableChange">
             <span slot="action" slot-scope="text, record">
               <a @click="myHandleDetail(record, '其它出库', prefixNo)">查看</a>
-              <a-divider v-if="btnEnableList.indexOf(1)>-1" type="vertical" />
-              <a v-if="btnEnableList.indexOf(1)>-1" @click="myHandleEdit(record)">编辑</a>
-              <a-divider v-if="btnEnableList.indexOf(1)>-1" type="vertical" />
-              <a v-if="btnEnableList.indexOf(1)>-1" @click="myHandleCopyAdd(record)">复制</a>
-              <a-divider v-if="btnEnableList.indexOf(1)>-1" type="vertical" />
-              <a-popconfirm v-if="btnEnableList.indexOf(1)>-1" title="确定删除吗?" @confirm="() => myHandleDelete(record)">
-                <a>删除</a>
-              </a-popconfirm>
+              <template v-if="(record.status === '0' || record.status === '4') && checkFlag && btnEnableList.indexOf(2)>-1">
+                <a-divider type="vertical" />
+                <a @click="myHandleRowAudit(record)">审核</a>
+              </template>
+              <template v-if="record.status === '0' && btnEnableList.indexOf(1)>-1">
+                <a-divider type="vertical" />
+                <a @click="myHandleEdit(record)">编辑</a>
+              </template>
+              <template v-if="btnEnableList.indexOf(1)>-1">
+                <a-divider type="vertical" />
+                <a @click="myHandleCopyAdd(record)">复制</a>
+              </template>
+              <template v-if="record.status === '0' && btnEnableList.indexOf(1)>-1">
+                <a-divider type="vertical" />
+                <a-popconfirm title="确定失效该单据吗?" @confirm="() => myHandleDelete(record)">
+                  <a style="color:#ff4d4f;">失效</a>
+                </a-popconfirm>
+              </template>
             </span>
-            <template slot="customRenderStatus" slot-scope="status">
+            <template slot="customRenderStatus" slot-scope="status, record">
               <a-tag v-if="status == '0'" color="red">未审核</a-tag>
               <a-tag v-if="status == '1'" color="green">已审核</a-tag>
+              <a-tooltip v-if="status == '4'" :title="record.auditRemark || '审核不通过'">
+                <a-tag color="volcano">审核不通过</a-tag>
+              </a-tooltip>
               <a-tag v-if="status == '9'" color="orange">审核中</a-tag>
             </template>
-            <a-table
-              bordered
-              size="small"
-              slot="expandedRowRender"
-              slot-scope="record"
-              :loading="record.loading"
-              :columns="detailColumns"
-              :dataSource="record.childrens"
-              :row-key="record => record.id"
-              :pagination="false">
-            </a-table>
           </a-table>
         </div>
         <!-- table区域-end -->
@@ -251,7 +248,7 @@
             scopedSlots: { customRender: 'action' },
           },
           { title: '客户', dataIndex: 'organName',width:120, ellipsis:true},
-          { title: '单据编号', dataIndex: 'number',width:160,
+          { title: '出库单号', dataIndex: 'number',width:160,
             customRender:function (text,record,index) {
               text = record.linkNumber?text+"[转]":text
               return text
@@ -316,7 +313,7 @@
             }
           })
         } else {
-          this.$message.warning("抱歉，只有未审核的单据才能删除，请先进行反审核！")
+          this.$message.warning("抱歉，只有未审核的单据才能删除！")
         }
       },
       batchDel: function () {

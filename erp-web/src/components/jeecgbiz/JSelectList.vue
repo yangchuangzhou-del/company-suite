@@ -17,7 +17,7 @@
       <a-button icon="search" @click="onSearch" />
     </a-input-group>
     <a-input-search v-if="kind === 'batch'||kind === 'sn'||kind === 'snAdd'" v-model="names" placeholder="请点开弹窗" readOnly @search="onSearch"></a-input-search>
-    <j-select-material-modal v-if="kind === 'material'" ref="selectModal" :rows="rows" :multi="multi" :bar-code="value" @ok="selectOK" @initComp="initComp"/>
+    <j-select-material-modal v-if="kind === 'material'" ref="selectModal" :rows="rows" :multi="multi" :bar-code="value" :default-material-type="materialType" @ok="selectOK" @initComp="initComp"/>
     <j-select-batch-modal v-if="kind === 'batch'" ref="selectModal" :rows="rows" :multi="multi" :bar-code="value" @ok="selectOK" @initComp="initComp"/>
     <j-select-sn-modal v-if="kind === 'sn'" ref="selectModal" :rows="rows" :multi="multi" :bar-code="value" @ok="selectOK" @initComp="initComp"/>
     <j-select-sn-add-modal v-if="kind === 'snAdd'" ref="selectModal" :rows="rows" :multi="multi" :bar-code="value" @ok="selectOK" @initComp="initComp"/>
@@ -62,6 +62,11 @@
         type: Boolean,
         default: true,
         required: false
+      },
+      materialType: {
+        type: String,
+        default: '',
+        required: false
       }
     },
     data() {
@@ -103,7 +108,7 @@
         }
         this.setTimeFlag = setTimeout(()=>{
           that.preNames = value
-          getMaterialByParam({q: value}).then((res) => {
+          getMaterialByParam({q: value, materialType: that.materialType || undefined}).then((res) => {
             if (res && res.code === 200) {
               that.materialData = res.data
             }

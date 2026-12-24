@@ -66,12 +66,21 @@ public class BusinessConstants {
     public static final String ENABLE_BATCH_NUMBER_ENABLED = "1";
     public static final String ENABLE_BATCH_NUMBER_NOT_ENABLED = "0";
     /**
-     * 单据状态 billsStatus '0'未审核 '1'审核 '2'完成采购|销售 '3'部分采购|销售
+     * 单据审核状态 status（单一职责）：'0'未审核 '1'已审核 '9'审核中
      * */
     public static final String BILLS_STATUS_UN_AUDIT = "0";
     public static final String BILLS_STATUS_AUDIT = "1";
     public static final String BILLS_STATUS_SKIPED = "2";
     public static final String BILLS_STATUS_SKIPING = "3";
+    /**
+     * 单据下游执行状态 exec_status（单一职责）：
+     * 0待采购/未执行 1采购中/部分执行 2已入库/已完成 3已发货(在途) 4部分入库
+     * */
+    public static final Integer EXEC_STATUS_NONE = 0;
+    public static final Integer EXEC_STATUS_PARTIAL = 1;
+    public static final Integer EXEC_STATUS_DONE = 2;
+    public static final Integer EXEC_STATUS_SHIPPED = 3;
+    public static final Integer EXEC_STATUS_PARTIAL_IN = 4;
     /**
      * 单据-采购状态 purchaseStatus '0'未采购、'2'完成采购、'3'部分采购
      * */

@@ -16,18 +16,28 @@
           <!-- 搜索区域 -->
           <a-form layout="inline" @keyup.enter.native="onSearch">
             <a-row :gutter="24">
-              <a-col :md="6" :sm="8">
+              <a-col :md="5" :sm="8">
                 <a-form-item label="关键词" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-input ref="material" placeholder="请输入条码、名称、助记码等查询" v-model="queryParam.q"></a-input>
+                  <a-input ref="material" placeholder="条码、名称、助记码等" v-model="queryParam.q"></a-input>
                 </a-form-item>
               </a-col>
-              <a-col :md="6" :sm="8">
+              <a-col :md="5" :sm="8">
                 <a-form-item label="规格型号" :labelCol="labelCol" :wrapperCol="wrapperCol">
                   <a-input placeholder="请输入规格、型号" v-model="queryParam.standardOrModel"></a-input>
                 </a-form-item>
               </a-col>
-              <a-col :md="6" :sm="8">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="仓库">
+              <a-col :md="4" :sm="8">
+                <a-form-item label="类型" :labelCol="{span: 6}" :wrapperCol="{span: 18}">
+                  <a-select v-model="queryParam.materialType" placeholder="全部" @change="loadMaterialData(1)">
+                    <a-select-option value="ALL">全部</a-select-option>
+                    <a-select-option value="MATERIAL">原材料</a-select-option>
+                    <a-select-option value="PRODUCT">成品</a-select-option>
+                    <a-select-option value="SEMI">半成品</a-select-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+              <a-col :md="4" :sm="8">
+                <a-form-item :labelCol="{span: 6}" :wrapperCol="{span: 18}" label="仓库">
                   <a-select placeholder="选择仓库" v-model="queryParam.depotId" @change="onDepotChange"
                     :dropdownMatchSelectWidth="false" showSearch optionFilterProp="children" allow-clear>
                     <a-select-option v-for="(item,index) in depotList" :key="index" :value="item.id">
@@ -158,7 +168,7 @@
     components: {
       MaterialModal: () => import('@/views/material/modules/MaterialModal')
     },
-    props: ['rows', 'multi', 'barCode'],
+    props: ['rows', 'multi', 'barCode', 'defaultMaterialType'],
     data() {
       return {
         modalWidth: 1450,
@@ -307,14 +317,10 @@
       },
       // 触发屏幕自适应
       resetScreenSize() {
-        let realScreenWidth = window.screen.width
-        this.modalWidth = realScreenWidth<1600?'1300px':'1550px'
-        let screenWidth = document.body.clientWidth;
-        if (screenWidth < 500) {
-          this.scrollTrigger = {x: 800};
-        } else {
-          this.scrollTrigger = {};
-        }
+        let viewWidth = document.documentElement.clientWidth || document.body.clientWidth || 1200
+        let safeWidth = Math.min(Math.max(viewWidth - 48, 720), 1240)
+        this.modalWidth = safeWidth + 'px'
+        this.scrollTrigger = { x: 'max-content' }
       },
       //动态替换扩展字段
       handleChangeOtherField() {
@@ -341,8 +347,9 @@
       },
       showModal(barCode) {
         this.visible = true;
-        this.title = '选择商品'
+        this.title = this.defaultMaterialType === 'MATERIAL' ? '选择原材料' : '选择商品'
         this.queryParam.q = barCode
+        this.$set(this.queryParam, 'materialType', this.defaultMaterialType || 'ALL')
         this.$nextTick(() => this.$refs.material.focus());
         this.loadTreeData()
         this.getDepotList()
@@ -367,7 +374,7 @@
       searchReset(num) {
         let that = this;
         if (num !== 0) {
-          that.queryParam = {};
+          that.queryParam = { materialType: that.defaultMaterialType || 'ALL' };
           that.loadMaterialData(1);
         }
         that.selectedRowKeys = [];
@@ -401,6 +408,7 @@
         let that = this;
         this.getSelectMaterialRows();
         if(that.selectMaterialRows.length>0) {
+          window.__jSelectMaterialDepotId = that.queryParam.depotId ? String(that.queryParam.depotId) : ''
           that.$emit('ok', that.selectMaterialRows, that.selectMaterialIds);
           that.searchReset(0)
           that.close();

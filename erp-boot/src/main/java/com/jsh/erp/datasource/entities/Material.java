@@ -53,6 +53,8 @@ public class Material {
 
     private String deleteFlag;
 
+    private String materialType;
+
     public Long getId() {
         return id;
     }
@@ -251,5 +253,13 @@ public class Material {
 
     public void setDeleteFlag(String deleteFlag) {
         this.deleteFlag = deleteFlag == null ? null : deleteFlag.trim();
+    }
+
+    public String getMaterialType() {
+        return materialType;
+    }
+
+    public void setMaterialType(String materialType) {
+        this.materialType = materialType == null ? null : materialType.trim();
     }
 }

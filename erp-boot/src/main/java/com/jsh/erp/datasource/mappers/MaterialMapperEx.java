@@ -36,7 +36,8 @@ public interface MaterialMapperEx {
             @Param("enabled") String enabled,
             @Param("remark") String remark,
             @Param("idList") List<Long> idList,
-            @Param("mpList") String mpList);
+            @Param("mpList") String mpList,
+            @Param("materialType") String materialType);
 
     Long insertSelectiveEx(Material record);
 
@@ -46,7 +47,8 @@ public interface MaterialMapperEx {
 
     List<MaterialVo4Unit> findByIdWithBarCode(@Param("meId") Long meId);
 
-    List<MaterialVoSearch> getMaterialByParam(@Param("materialParam") String materialParam);
+    List<MaterialVoSearch> getMaterialByParam(@Param("materialParam") String materialParam,
+                                              @Param("materialType") String materialType);
 
     List<MaterialVo4Unit> findBySelectWithBarCode(@Param("idList") List<Long> idList,
                                                   @Param("q") String q,
@@ -59,6 +61,7 @@ public interface MaterialMapperEx {
                                                   @Param("otherField3") String otherField3,
                                                   @Param("enableSerialNumber") String enableSerialNumber,
                                                   @Param("enableBatchNumber") String enableBatchNumber,
+                                                  @Param("materialType") String materialType,
                                                   @Param("offset") Integer offset,
                                                   @Param("rows") Integer rows);
 
@@ -72,7 +75,8 @@ public interface MaterialMapperEx {
                                      @Param("otherField2") String otherField2,
                                      @Param("otherField3") String otherField3,
                                      @Param("enableSerialNumber") String enableSerialNumber,
-                                     @Param("enableBatchNumber") String enableBatchNumber);
+                                     @Param("enableBatchNumber") String enableBatchNumber,
+                                     @Param("materialType") String materialType);
 
     List<MaterialVo4Unit> exportExcel(
             @Param("materialParam") String materialParam,

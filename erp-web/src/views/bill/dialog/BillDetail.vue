@@ -43,8 +43,6 @@
       <a-button v-if="billType === '调拨出库'" @click="allocationOutExportExcel()">导出</a-button>
       <a-button v-if="billType === '组装单'||billType === '拆卸单'" @click="assembleExportExcel()">导出</a-button>
       <a-button v-if="billType === '盘点复盘'" @click="stockCheckReplayExportExcel()">导出</a-button>
-      <!--反审核-->
-      <a-button v-if="checkFlag && isCanBackCheck && model.status==='1'" @click="handleBackCheck()">反审核</a-button>
     </template>
     <a-form :form="form">
       <!--零售出库-->
@@ -257,9 +255,14 @@
             </a-table>
           </div>
           <a-row class="form-row" :gutter="24">
-            <a-col :lg="24" :md="24" :sm="24">
-              <a-form-item :labelCol="labelCol" :wrapperCol="{xs: { span: 24 },sm: { span: 24 }}" label="" style="padding:20px 10px;">
+            <a-col :lg="18" :md="18" :sm="24">
+              <a-form-item :labelCol="labelCol" :wrapperCol="{xs: { span: 24 },sm: { span: 24 }}" label="" style="padding:12px 10px;">
                 {{model.remark}}
+              </a-form-item>
+            </a-col>
+            <a-col :lg="6" :md="6" :sm="24">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="金额合计" style="padding:12px 10px;">
+                <b style="color:#1890ff;">{{ model.totalPrice != null ? Math.abs(Number(model.totalPrice)) : 0 }}</b>
               </a-form-item>
             </a-col>
           </a-row>
@@ -372,12 +375,12 @@
               </a-form-item>
             </a-col>
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="入库单号">
                 {{model.number}}
               </a-form-item>
             </a-col>
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联订单">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="采购单号">
                 <a @click="myHandleDetail(model.linkNumber)">{{model.linkNumber}}</a>
               </a-form-item>
             </a-col>
@@ -1311,6 +1314,8 @@
           { title: '多属性', dataIndex: 'sku'},
           { title: '数量', dataIndex: 'operNumber'},
           { title: '已采购', dataIndex: 'finishNumber'},
+          { title: '单价', dataIndex: 'unitPrice'},
+          { title: '金额', dataIndex: 'allPrice'},
           { title: '备注', dataIndex: 'remark'}
         ],
         purchaseOrderColumns: [
@@ -1876,27 +1881,6 @@
           }
         }).finally(() => {
           this.loading = false
-        })
-      },
-      handleBackCheck() {
-        let that = this
-        this.$confirm({
-          title: "确认操作",
-          content: "是否对该单据进行反审核?",
-          onOk: function () {
-            that.loading = true
-            postAction(that.url.batchSetStatusUrl, {status: '0', ids: that.model.id}).then((res) => {
-              if(res.code === 200){
-                that.$emit('ok')
-                that.loading = false
-                that.close()
-              } else {
-                that.$message.warning(res.data.message)
-                that.loading = false
-              }
-            }).finally(() => {
-            })
-          }
         })
       },
       handleCancel() {

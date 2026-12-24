@@ -75,15 +75,9 @@
         <template slot="customRenderStatus" slot-scope="text, record">
           <template v-if="!queryParam.purchaseStatus">
             <a-tag v-if="record.status === '0'" color="red">未审核</a-tag>
-            <a-tag v-if="record.status === '1'" color="green">已审核</a-tag>
-            <a-tag v-if="record.status === '2' && queryParam.subType === '请购单'" color="cyan">完成采购</a-tag>
-            <a-tag v-if="record.status === '2' && queryParam.subType === '采购订单'" color="cyan">完成采购</a-tag>
-            <a-tag v-if="record.status === '2' && queryParam.subType === '销售订单'" color="cyan">完成销售</a-tag>
-            <a-tag v-if="record.status === '3' && queryParam.subType === '请购单'" color="blue">部分采购</a-tag>
-            <a-tag v-if="record.status === '3' && queryParam.subType === '采购订单'" color="blue">部分采购</a-tag>
-            <a-tag v-if="record.status === '3' && queryParam.subType === '销售订单'" color="blue">部分销售</a-tag>
-            <a-tag v-if="record.status === '2' && (queryParam.subType === '采购'||queryParam.subType === '销售')" color="green">已审核</a-tag>
-            <a-tag v-if="record.status === '3' && (queryParam.subType === '采购'||queryParam.subType === '销售')" color="green">已审核</a-tag>
+            <a-tag v-else-if="record.status === '1' && record.execStatus == 2" color="cyan">已完成</a-tag>
+            <a-tag v-else-if="record.status === '1' && record.execStatus == 1" color="blue">部分执行</a-tag>
+            <a-tag v-else-if="record.status === '1'" color="green">已审核</a-tag>
           </template>
           <template v-if="queryParam.purchaseStatus">
             <a-tag v-if="record.purchaseStatus === '0'" color="red">未采购</a-tag>
@@ -150,7 +144,8 @@
           materialParam: "",
           type: "",
           subType: "",
-          status: ""
+          status: "",
+          execStatus: ""
         },
         labelCol: {
           xs: { span: 24 },
@@ -224,7 +219,13 @@
         this.showType = 'basic'
         this.queryParam.type = type
         this.queryParam.subType = subType
-        this.queryParam.status = status
+        if (status === '1,3') {
+          this.queryParam.status = '1'
+          this.queryParam.execStatus = '0,1'
+        } else {
+          this.queryParam.status = status
+          this.queryParam.execStatus = ''
+        }
         this.model = Object.assign({}, {});
         this.visible = true;
         this.selectedDetailRowKeys = []
@@ -236,7 +237,13 @@
         this.showType = 'purchase'
         this.queryParam.type = type
         this.queryParam.subType = subType
-        this.queryParam.status = status
+        if (status === '1,3') {
+          this.queryParam.status = '1'
+          this.queryParam.execStatus = '0,1'
+        } else {
+          this.queryParam.status = status
+          this.queryParam.execStatus = ''
+        }
         this.queryParam.purchaseStatus = purchaseStatus
         this.model = Object.assign({}, {});
         this.visible = true;
@@ -399,7 +406,8 @@
         this.queryParam = {
           type: this.queryParam.type,
           subType: this.queryParam.subType,
-          status: "1,3"
+          status: "1",
+          execStatus: "0,1"
         }
         this.loadData(1);
       },

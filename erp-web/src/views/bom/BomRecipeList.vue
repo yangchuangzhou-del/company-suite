@@ -17,10 +17,6 @@
             <a-button icon="download" :loading="downloadingTpl" @click="downloadTemplate">下载标准模板</a-button>
             <a-button icon="setting" @click="configVisible = true">出厂价默认策略</a-button>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <a-button icon="shop" @click="$router.push('/bom/materials')">公共物料与报价 →</a-button>
-            <a-button type="primary" ghost icon="calculator" @click="$router.push('/bom/optimal')">最优成本核算 →</a-button>
-          </div>
         </div>
 
         <a-alert
@@ -41,16 +37,6 @@
           :scroll="{ x: 980 }"
           :pagination="{ pageSize: 15, showSizeChanger: true, pageSizeOptions: ['10', '15', '30', '50'] }"
         >
-          <span slot="sourceCol" slot-scope="t">
-            <a-tag v-if="t === 'JLC'" color="blue">嘉立创表</a-tag>
-            <a-tag v-else-if="t === 'COMPREHENSIVE'" color="purple">综合整机表</a-tag>
-            <a-tag v-else color="cyan">标准模板</a-tag>
-          </span>
-
-          <span slot="verCol" slot-scope="t">
-            <a-tag color="geekblue">V{{ t || 1 }}</a-tag>
-          </span>
-
           <div slot="catBreakdown" slot-scope="t, r">
             <template v-if="r.category_breakdown && r.category_breakdown.length">
               <a-tag v-for="cb in r.category_breakdown" :key="cb.category" :color="catTagColor(cb.category)" style="margin-bottom: 2px;">
@@ -72,18 +58,16 @@
               <div style="font-size: 12px; color: #595959;">{{ r.material_name || '' }}</div>
               <a style="font-size: 12px;" @click="openBindProductModal(r)">更换商品</a>
             </div>
-            <a-button v-else type="dashed" size="small" icon="link" @click="openBindProductModal(r)">同步商品</a-button>
+            <a-button v-else type="dashed" size="small" icon="link" @click="openBindProductModal(r)">绑定商品</a-button>
           </div>
 
           <span slot="opCol" slot-scope="t, r">
             <a @click="openDrawer(r.id)">编辑/定价</a>
             <a-divider type="vertical" />
-            <a @click="goOptimalForBom(r.id)">最优测算</a>
+            <a @click="cloneBom(r)">复制</a>
             <a-divider type="vertical" />
-            <a @click="quickPushCost(r)">同步成本价</a>
-            <a-divider type="vertical" />
-            <a-popconfirm title="确定删除此产品BOM配方吗？" @confirm="removeBom(r.id)">
-              <a style="color: #ff4d4f;">删除</a>
+            <a-popconfirm title="确定将此产品BOM配方置为失效吗？" @confirm="removeBom(r.id)">
+              <a style="color: #ff4d4f;">失效</a>
             </a-popconfirm>
           </span>
         </a-table>
@@ -117,7 +101,7 @@
             <a-input v-model="draft.bom_name" placeholder="例如：智能门磁传感器" />
           </a-col>
           <a-col :md="8" :sm="24">
-            <div class="lbl">同步商品（同步至「商品信息 → 成本价」）</div>
+            <div class="lbl">绑定商品（同步至「商品信息 → 成本价」）</div>
             <a-select
               showSearch
               allowClear
@@ -133,19 +117,9 @@
               </a-select-option>
             </a-select>
           </a-col>
-          <a-col :md="5" :sm="24">
-            <div class="lbl">计算口径</div>
-            <div style="display: flex; align-items: center; gap: 6px;">
-              <a-radio-group v-model="draft.calc_mode" size="small" @change="recalcDraft">
-                <a-radio-button value="unit">单套理论</a-radio-button>
-                <a-radio-button value="batch">整批摊销</a-radio-button>
-              </a-radio-group>
-              <a-input-number v-if="draft.calc_mode === 'batch'" v-model="draft.batch_qty" :min="1" size="small" style="width: 68px;" @change="recalcDraft" />
-            </div>
-          </a-col>
-          <a-col :md="5" :sm="24">
+          <a-col :md="10" :sm="24">
             <div class="lbl">出厂价策略</div>
-            <div style="display: flex; gap: 4px;">
+            <div style="display: flex; gap: 4px; align-items: center;">
               <a-select v-model="draft.pricing_mode" size="small" style="width: 112px;" @change="recalcDraft">
                 <a-select-option value="MARKUP_PCT">加成 %</a-select-option>
                 <a-select-option value="MARGIN_PCT">毛利率 %</a-select-option>
@@ -163,6 +137,7 @@
           <div class="sum-box box-bom">
             <div class="s-t">单套 BOM 纯成本</div>
             <div class="s-v">¥{{ fmt(draft.total_cost, 4) }}</div>
+            <div style="font-size: 11px; color: #475569;">通用料 ¥{{ fmt(sharedCostSum, 4) }} + 专属成本 ¥{{ fmt(exclusiveCostSum, 4) }}</div>
           </div>
           <div class="sum-box box-fc">
             <div class="s-t">折算出厂参考价 (+{{ Number(draft.factory_markup_pct || 0).toFixed(1) }}%)</div>
@@ -190,86 +165,138 @@
         />
 
         <a-tabs v-model="drawerTab" style="margin-top: 8px;">
-          <a-tab-pane key="items" :tab="'BOM 物料明细 (' + ((draft.items && draft.items.length) || 0) + '项)'">
+          <a-tab-pane key="items" :tab="'通用物料清单 (' + sharedItems.length + '项)'">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
               <div style="display: flex; gap: 8px; align-items: center;">
-                <a-button size="small" type="primary" ghost icon="plus" @click="addLine">+ 新增物料 / 费用行</a-button>
+                <a-button size="small" type="primary" ghost icon="plus" @click="addLine('SHARED')">+ 新增通用物料行</a-button>
                 <a-checkbox v-model="onlyMissing" style="margin-left: 8px;">仅看缺单价项</a-checkbox>
-                <span style="font-size: 12px; color: #8c8c8c;">每行支持「搜索选用现有公共物料」或「完全手工输入」</span>
+                <span style="font-size: 12px; color: #8c8c8c;">自动归集至「物料中心」</span>
               </div>
               <a-checkbox v-if="hasAePlugin" v-model="syncToAe">同步商品成本价时连带更新速卖通关联SKU</a-checkbox>
             </div>
 
             <a-table
               :columns="itemCols"
-              :dataSource="visibleItems"
+              :dataSource="visibleSharedItems"
               :rowKey="(r, i) => r._uid || r.id || ('r_' + i)"
               size="small"
               bordered
-              :scroll="{ x: 1020, y: 360 }"
+              :scroll="{ x: 1660, y: 360 }"
               :pagination="false"
             >
-              <span slot="catSlot" slot-scope="t, r">
-                <a-auto-complete
-                  v-model="r.category_type"
-                  :dataSource="categorySuggestions"
-                  size="small"
-                  style="width: 102px;"
-                  placeholder="费用分类"
-                  @change="recalcDraft"
-                />
-              </span>
-              <div slot="specSlot" slot-scope="t, r">
+              <span slot="matPickSlot" slot-scope="t, r">
                 <a-select
                   showSearch
                   allowClear
                   size="small"
                   :value="r.master_material_id || undefined"
-                  placeholder="🔍 搜索现有公共物料（编码/名称/规格/MPN），选后自动带入"
+                  placeholder="搜索物料库"
                   :filterOption="filterMatOption"
-                  style="width: 100%; margin-bottom: 4px;"
+                  style="width: 100%;"
                   @change="val => onPickMasterMaterial(r, val)"
                 >
                   <a-select-option
                     v-for="m in masterMaterials"
                     :key="m.id"
                     :value="m.id"
-                    :data-search="[m.material_code, m.part_name, m.spec, m.lcsc_code, m.mpn].filter(Boolean).join(' ').toLowerCase()"
+                    :data-search="[m.part_name, m.spec, m.footprint, m.brand, m.lcsc_code, m.mpn].filter(Boolean).join(' ').toLowerCase()"
                   >
-                    {{ m.material_code ? '[' + m.material_code + '] ' : '' }}{{ m.part_name }} {{ m.spec }} {{ m.lcsc_code ? '(' + m.lcsc_code + ')' : '' }} — ¥{{ fmt(m.std_price, 6) }}
+                    {{ m.spec || m.part_name }}{{ m.footprint ? ' (' + m.footprint + ')' : '' }}{{ m.brand ? ' · ' + m.brand : '' }}
                   </a-select-option>
                 </a-select>
-                <div style="display: flex; gap: 4px; margin-bottom: 4px;">
-                  <a-input v-model="r.part_name" size="small" placeholder="物料名称" style="width: 105px;" @change="onManualFieldEdit(r)" />
-                  <a-input v-model="r.spec" size="small" placeholder="规格型号" style="flex: 1;" @change="onManualFieldEdit(r)" />
-                </div>
-                <div style="display: flex; gap: 4px;">
-                  <a-input v-model="r.lcsc_code" size="small" placeholder="物料编码/料号" style="width: 105px;" @change="onManualFieldEdit(r)" />
-                  <a-input v-model="r.brand" size="small" placeholder="品牌" style="width: 96px;" />
-                  <a-input v-model="r.designator" size="small" placeholder="备注/位置" style="flex: 1;" />
-                </div>
-              </div>
-              <span slot="statusSlot" slot-scope="t, r">
-                <a-select v-model="r.supply_status" size="small" style="width: 100px;" @change="recalcDraft">
-                  <a-select-option value="NORMAL">正常使用</a-select-option>
-                  <a-select-option value="MANUAL_PRICE">手工补价</a-select-option>
-                  <a-select-option value="DNP">不计入</a-select-option>
-                  <a-select-option value="MISSING_PRICE">待补价</a-select-option>
-                </a-select>
+              </span>
+              <span slot="partNameSlot" slot-scope="t, r">
+                <a-input v-model="r.part_name" size="small" placeholder="名称" @change="onManualFieldEdit(r)" />
+              </span>
+              <span slot="specSlot" slot-scope="t, r">
+                <a-input v-model="r.spec" size="small" placeholder="规格 / Comment" @change="onManualFieldEdit(r)" />
+              </span>
+              <span slot="designatorSlot" slot-scope="t, r">
+                <a-input v-model="r.designator" size="small" placeholder="位号" />
+              </span>
+              <span slot="footprintSlot" slot-scope="t, r">
+                <a-input v-model="r.footprint" size="small" placeholder="封装(选填)" />
               </span>
               <span slot="qtySlot" slot-scope="t, r">
-                <a-input-number v-model="r.unit_qty" :min="0" :precision="4" size="small" style="width: 72px;" @change="recalcDraft" />
+                <a-input-number v-model="r.unit_qty" :min="1" :step="1" :precision="0" size="small" style="width: 68px;" @change="recalcDraft" />
               </span>
               <span slot="lossSlot" slot-scope="t, r">
-                <a-input-number v-model="r.loss_rate" :min="0" :max="100" :precision="1" size="small" style="width: 62px;" @change="recalcDraft" />
+                <a-input-number v-model="r.loss_rate" :min="0" :max="100" :precision="1" size="small" style="width: 60px;" @change="recalcDraft" />
               </span>
               <span slot="priceSlot" slot-scope="t, r">
-                <a-input-number v-model="r.unit_price" :min="0" :precision="6" size="small" style="width: 92px;" @change="onPriceInput(r)" />
+                <a-input-number v-model="r.unit_price" :min="0" :precision="6" size="small" style="width: 92px;" @change="onTaxInclChange(r)" />
               </span>
-              <span slot="lineCostSlot" slot-scope="t, r"><b>¥{{ fmt(r.line_cost, 4) }}</b></span>
+              <span slot="taxExclPriceSlot" slot-scope="t, r">
+                <a-input-number v-model="r.tax_excl_unit_price" :min="0" :precision="6" size="small" style="width: 92px;" @change="onTaxExclChange(r)" />
+              </span>
+              <span slot="brandSlot" slot-scope="t, r">
+                <a-input v-model="r.brand" size="small" placeholder="品牌" />
+              </span>
+              <span slot="packQtySlot" slot-scope="t, r">
+                <a-input-number v-model="r.pack_qty" :min="1" :step="1000" :precision="0" size="small" style="width: 82px;" />
+              </span>
+              <span slot="supplierSlot" slot-scope="t, r">
+                <a-auto-complete
+                  v-model="r.source_channel"
+                  :dataSource="erpSuppliers"
+                  size="small"
+                  style="width: 100%;"
+                  placeholder="供应商"
+                  :filterOption="(inp, opt) => opt.componentOptions.children[0].text.toLowerCase().indexOf((inp || '').toLowerCase()) >= 0"
+                />
+              </span>
+              <span slot="remarkSlot" slot-scope="t, r">
+                <a-input v-model="r.remark" size="small" placeholder="备注" />
+              </span>
               <span slot="itemActionSlot" slot-scope="t, r">
-                <a v-if="r.master_material_id" @click="goMaterialQuote(r.master_material_id)">报价</a>
-                <a-divider v-if="r.master_material_id" type="vertical" />
+                <a style="color: #ff4d4f;" @click="removeLine(r)">删</a>
+              </span>
+            </a-table>
+          </a-tab-pane>
+
+          <a-tab-pane key="exclusive" :tab="'本品专属成本 (' + exclusiveItems.length + '项 · 不进物料中心)'">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <a-button size="small" type="primary" ghost icon="plus" @click="addLine('EXCLUSIVE')">+ 新增专属成本行</a-button>
+                <a-button size="small" icon="thunderbolt" @click="fillPresetExclusiveItems">一键填充常用专属项 (PCB/贴片/外壳/包装/说明书/人工/耗材)</a-button>
+              </div>
+              <span style="font-size: 12px; color: #64748b;">仅计入本产品 BOM 成本，不写入「物料中心」</span>
+            </div>
+
+            <a-table
+              :columns="exclusiveCols"
+              :dataSource="exclusiveItems"
+              :rowKey="(r, i) => r._uid || r.id || ('ex_' + i)"
+              size="small"
+              bordered
+              :scroll="{ x: 960, y: 360 }"
+              :pagination="false"
+            >
+              <span slot="exNameSlot" slot-scope="t, r">
+                <a-input v-model="r.part_name" size="small" placeholder="成本项名称 / 规格说明（如：PCB裸板、彩盒、人工）" />
+              </span>
+              <span slot="exSupSlot" slot-scope="t, r">
+                <a-auto-complete
+                  v-model="r.source_channel"
+                  :dataSource="erpSuppliers"
+                  size="small"
+                  style="width: 100%;"
+                  placeholder="供应商(选填)"
+                />
+              </span>
+              <span slot="exQtySlot" slot-scope="t, r">
+                <a-input-number v-model="r.unit_qty" :min="1" :step="1" :precision="0" size="small" style="width: 78px;" @change="recalcDraft" />
+              </span>
+              <span slot="exPriceSlot" slot-scope="t, r">
+                <a-input-number v-model="r.unit_price" :min="0" :precision="6" size="small" style="width: 96px;" @change="onTaxInclChange(r)" />
+              </span>
+              <span slot="exTaxExclSlot" slot-scope="t, r">
+                <a-input-number v-model="r.tax_excl_unit_price" :min="0" :precision="6" size="small" style="width: 96px;" @change="onTaxExclChange(r)" />
+              </span>
+              <span slot="exRemarkSlot" slot-scope="t, r">
+                <a-input v-model="r.remark" size="small" placeholder="备注(选填)" />
+              </span>
+              <span slot="exActSlot" slot-scope="t, r">
                 <a style="color: #ff4d4f;" @click="removeLine(r)">删</a>
               </span>
             </a-table>
@@ -299,10 +326,10 @@
     <!-- 隐藏文件选择器 -->
     <input ref="fileInput" type="file" accept=".xlsx,.xls,.csv" style="display:none" @change="onFilePicked" />
 
-    <!-- 快捷同步商品弹窗 -->
+    <!-- 快捷绑定商品弹窗 -->
     <a-modal
       v-model="bindModalVisible"
-      :title="'同步商品 — ' + (bindTarget ? bindTarget.bom_name : '')"
+      :title="'绑定商品 — ' + (bindTarget ? bindTarget.bom_name : '')"
       :confirmLoading="bindingProduct"
       @ok="confirmBindProduct"
     >
@@ -370,7 +397,9 @@ export default {
       importedIdx: 0,
       productOptions: [],
       masterMaterials: [],
-      categorySuggestions: ['原材料', '包装辅料', '加工制费', '人工费用'],
+      erpSuppliers: [],
+      categorySuggestions: ['原材料', '电子料'],
+      exclusiveCategorySuggestions: ['PCB', '贴片', '外壳', '包装', '说明书', '人工', '耗材'],
 
       configVisible: false,
       savingConfig: false,
@@ -383,31 +412,62 @@ export default {
       bindPushCost: true,
 
       columns: [
-        { title: 'BOM 配方名称', dataIndex: 'bom_name', width: 190 },
-        { title: '来源', dataIndex: 'source_type', width: 95, align: 'center', scopedSlots: { customRender: 'sourceCol' } },
-        { title: '版本', dataIndex: 'version_no', width: 68, align: 'center', scopedSlots: { customRender: 'verCol' } },
+        { title: '序号', key: 'seq', width: 54, align: 'center', customRender: (t, r, i) => i + 1 },
+        { title: 'BOM 配方名称', dataIndex: 'bom_name', width: 220 },
         { title: '费用构成 (单套)', key: 'cats', scopedSlots: { customRender: 'catBreakdown' } },
         { title: 'BOM纯成本 / 出厂价', key: 'cost', width: 155, align: 'right', scopedSlots: { customRender: 'costCol' } },
-        { title: '同步商品', key: 'prod', width: 170, scopedSlots: { customRender: 'productCol' } },
-        { title: '操作', key: 'op', width: 255, align: 'center', scopedSlots: { customRender: 'opCol' } }
+        { title: '绑定商品', key: 'prod', width: 175, scopedSlots: { customRender: 'productCol' } },
+        { title: '操作', key: 'op', width: 195, align: 'center', scopedSlots: { customRender: 'opCol' } }
       ],
       itemCols: [
-        { title: '费用分类', key: 'cat', width: 114, scopedSlots: { customRender: 'catSlot' } },
-        { title: '选用现有物料 / 手工填写（名称 · 规格 · 编码 · 品牌 · 备注）', key: 'spec', width: 390, scopedSlots: { customRender: 'specSlot' } },
-        { title: '计价状态', key: 'status', width: 112, scopedSlots: { customRender: 'statusSlot' } },
-        { title: '单套用量', key: 'qty', width: 86, align: 'center', scopedSlots: { customRender: 'qtySlot' } },
-        { title: '损耗%', key: 'loss', width: 74, align: 'center', scopedSlots: { customRender: 'lossSlot' } },
-        { title: '含税单价(¥)', key: 'price', width: 105, align: 'center', scopedSlots: { customRender: 'priceSlot' } },
-        { title: '行成本', key: 'line', width: 92, align: 'right', scopedSlots: { customRender: 'lineCostSlot' } },
-        { title: '操作', key: 'act', width: 90, align: 'center', scopedSlots: { customRender: 'itemActionSlot' } }
+        { title: '序号', key: 'seq', width: 50, align: 'center', customRender: (t, r, i) => i + 1 },
+        { title: '选用现有物料', key: 'matPick', width: 175, scopedSlots: { customRender: 'matPickSlot' } },
+        { title: '名称', key: 'partName', width: 98, scopedSlots: { customRender: 'partNameSlot' } },
+        { title: '规格', key: 'spec', width: 165, scopedSlots: { customRender: 'specSlot' } },
+        { title: '位号', key: 'designator', width: 105, scopedSlots: { customRender: 'designatorSlot' } },
+        { title: '封装', key: 'footprint', width: 105, scopedSlots: { customRender: 'footprintSlot' } },
+        { title: '用量', key: 'qty', width: 80, align: 'center', scopedSlots: { customRender: 'qtySlot' } },
+        { title: '损耗%', key: 'loss', width: 72, align: 'center', scopedSlots: { customRender: 'lossSlot' } },
+        { title: '含税单价(¥)', key: 'price', width: 108, align: 'center', scopedSlots: { customRender: 'priceSlot' } },
+        { title: '不含税单价(¥)', key: 'taxExclPrice', width: 112, align: 'center', scopedSlots: { customRender: 'taxExclPriceSlot' } },
+        { title: '品牌', key: 'brand', width: 120, scopedSlots: { customRender: 'brandSlot' } },
+        { title: '最小包装', key: 'packQty', width: 96, align: 'center', scopedSlots: { customRender: 'packQtySlot' } },
+        { title: '供应商', key: 'supplier', width: 125, scopedSlots: { customRender: 'supplierSlot' } },
+        { title: '备注', key: 'remark', width: 120, scopedSlots: { customRender: 'remarkSlot' } },
+        { title: '操作', key: 'act', width: 54, align: 'center', fixed: 'right', scopedSlots: { customRender: 'itemActionSlot' } }
+      ],
+      exclusiveCols: [
+        { title: '序号', key: 'seq', width: 50, align: 'center', customRender: (t, r, i) => i + 1 },
+        { title: '名称 / 规格说明', key: 'exName', width: 260, scopedSlots: { customRender: 'exNameSlot' } },
+        { title: '供应商(选填)', key: 'exSup', width: 150, scopedSlots: { customRender: 'exSupSlot' } },
+        { title: '用量', key: 'exQty', width: 86, align: 'center', scopedSlots: { customRender: 'exQtySlot' } },
+        { title: '含税单价(¥)', key: 'exPrice', width: 112, align: 'center', scopedSlots: { customRender: 'exPriceSlot' } },
+        { title: '不含税单价(¥)', key: 'exTaxExcl', width: 118, align: 'center', scopedSlots: { customRender: 'exTaxExclSlot' } },
+        { title: '备注', key: 'exRemark', width: 160, scopedSlots: { customRender: 'exRemarkSlot' } },
+        { title: '操作', key: 'exAct', width: 56, align: 'center', scopedSlots: { customRender: 'exActSlot' } }
       ]
     }
   },
   computed: {
-    visibleItems () {
+    sharedItems () {
       const items = (this.draft && this.draft.items) || []
-      if (!this.onlyMissing) return items
-      return items.filter(it => it.supply_status === 'MISSING_PRICE')
+      return items.filter(it => (it.item_scope || 'SHARED') !== 'EXCLUSIVE')
+    },
+    visibleSharedItems () {
+      if (!this.onlyMissing) return this.sharedItems
+      return this.sharedItems.filter(it => it.supply_status === 'MISSING_PRICE')
+    },
+    exclusiveItems () {
+      const items = (this.draft && this.draft.items) || []
+      return items.filter(it => (it.item_scope || 'SHARED') === 'EXCLUSIVE')
+    },
+    sharedCostSum () {
+      if (this.draft && this.draft.shared_cost !== undefined) return Number(this.draft.shared_cost || 0)
+      return this.sharedItems.reduce((s, it) => s + Number(it.line_cost || 0), 0)
+    },
+    exclusiveCostSum () {
+      if (this.draft && this.draft.exclusive_cost !== undefined) return Number(this.draft.exclusive_cost || 0)
+      return this.exclusiveItems.reduce((s, it) => s + Number(it.line_cost || 0), 0)
     }
   },
   created () {
@@ -516,6 +576,11 @@ export default {
       bomHttp.get('/api/erp-bom/master-materials')
         .then(r => { this.masterMaterials = (r.data && r.data.items) || [] })
         .catch(() => {})
+      bomHttp.get('/api/erp-bom/suppliers')
+        .then(r => {
+          this.erpSuppliers = ((r.data && r.data.items) || []).map(x => x.supplier).filter(Boolean)
+        })
+        .catch(() => {})
     },
     filterMatOption (input, option) {
       const q = (input || '').trim().toLowerCase()
@@ -533,17 +598,20 @@ export default {
       const m = this.masterMaterials.find(x => x.id === matId)
       if (!m) return
       this.$set(row, 'master_material_id', m.id)
-      this.$set(row, 'category_type', m.category_type || '原材料')
       this.$set(row, 'part_name', m.part_name || '')
       this.$set(row, 'spec', m.spec || '')
+      this.$set(row, 'footprint', m.footprint || '')
       this.$set(row, 'lcsc_code', m.lcsc_code || '')
       this.$set(row, 'mpn', m.mpn || '')
       this.$set(row, 'brand', m.brand || '')
+      this.$set(row, 'pack_qty', Number(m.pack_qty || 1))
+      this.$set(row, 'source_channel', m.default_supplier || m.preferred_supplier || row.source_channel || '')
       if (Number(m.default_loss_rate || 0) > 0) {
         this.$set(row, 'loss_rate', Number(m.default_loss_rate))
       }
       const p = Number(m.std_price || 0)
       this.$set(row, 'unit_price', p)
+      this.$set(row, 'tax_excl_unit_price', p)
       this.$set(row, 'supply_status', p > 0 ? 'NORMAL' : 'MISSING_PRICE')
       this.recalcDraft()
     },
@@ -591,6 +659,7 @@ export default {
         source_type: 'STANDARD',
         calc_mode: 'unit',
         batch_qty: 1,
+        tax_rate_pct: 0,
         pricing_mode: this.cfgForm.default_pricing_mode || 'MARKUP_PCT',
         pricing_value: Number(this.cfgForm.default_pricing_value || 0),
         rounding_mode: this.cfgForm.default_rounding_mode || 'NONE',
@@ -603,7 +672,7 @@ export default {
         labor_other_cost: 0,
         category_breakdown: [],
         unresolved_count: 0,
-        items: [{ _uid: 'init_1', master_material_id: null, category_type: '原材料', part_name: '', spec: '', lcsc_code: '', brand: '', designator: '', unit_qty: 1, loss_rate: 0, unit_price: 0, supply_status: 'MISSING_PRICE', line_cost: 0 }]
+        items: [{ _uid: 'init_1', master_material_id: null, item_scope: 'SHARED', part_name: '', spec: '', footprint: '', lcsc_code: '', brand: '', pack_qty: 1, source_channel: '', designator: '', unit_qty: 1, loss_rate: 0, unit_price: 0, tax_excl_unit_price: 0, supply_status: 'MISSING_PRICE', line_cost: 0, remark: '' }]
       }
       this.drawerTab = 'items'
       this.drawerVisible = true
@@ -613,7 +682,18 @@ export default {
       this.loadMasterMaterials()
       bomHttp.get('/api/erp-bom/' + id).then(r => {
         const d = r.data
-        ;(d.items || []).forEach((it, idx) => { it._uid = 'e_' + id + '_' + idx })
+        if (d.tax_rate_pct === undefined || d.tax_rate_pct === null) d.tax_rate_pct = 0
+        ;(d.items || []).forEach((it, idx) => {
+          it._uid = 'e_' + id + '_' + idx
+          it.unit_qty = Math.max(1, Math.round(Number(it.unit_qty || 1)))
+          if ((it.item_scope || 'SHARED') === 'EXCLUSIVE' && !it.part_name && it.spec) {
+            it.part_name = it.spec
+          }
+          if (Number(it.tax_excl_unit_price || 0) <= 0 && Number(it.unit_price || 0) > 0) {
+            const rate = Number(d.tax_rate_pct || 0)
+            it.tax_excl_unit_price = rate > 0 ? Number((Number(it.unit_price) / (1 + rate / 100)).toFixed(6)) : Number(it.unit_price)
+          }
+        })
         this.importedBatch = []
         this.draft = d
         this.drawerTab = 'items'
@@ -624,24 +704,67 @@ export default {
     switchImportedDraft () {
       this.draft = this.importedBatch[this.importedIdx] || null
     },
-    addLine () {
+    addLine (scope) {
       if (!this.draft) return
-      this.draft.items.push({
+      const isEx = scope === 'EXCLUSIVE'
+      this.draft.items.unshift({
         _uid: 'n_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         master_material_id: null,
-        category_type: '原材料',
+        item_scope: isEx ? 'EXCLUSIVE' : 'SHARED',
         part_name: '',
         spec: '',
+        footprint: '',
         lcsc_code: '',
         brand: '',
+        pack_qty: 1,
+        source_channel: '',
         designator: '',
         unit_qty: 1,
         loss_rate: 0,
         unit_price: 0,
+        tax_excl_unit_price: 0,
         supply_status: 'NORMAL',
-        line_cost: 0
+        line_cost: 0,
+        remark: ''
       })
       this.recalcDraft()
+    },
+    fillPresetExclusiveItems () {
+      if (!this.draft) return
+      const presets = ['PCB 裸板', 'SMT 贴片加工费', '产品外壳 / 塑胶件', '彩盒 / 包装盒', '产品说明书', '组装 / 测试人工', '生产辅料 / 耗材']
+      const existingNames = new Set(this.exclusiveItems.map(x => String(x.part_name || '').trim()))
+      let added = 0
+      presets.forEach((name, idx) => {
+        if (!existingNames.has(name)) {
+          this.draft.items.push({
+            _uid: 'ex_' + Date.now() + '_' + idx,
+            master_material_id: null,
+            item_scope: 'EXCLUSIVE',
+            part_name: name,
+            spec: '',
+            footprint: '',
+            lcsc_code: '',
+            brand: '',
+            pack_qty: 1,
+            source_channel: '',
+            designator: '',
+            unit_qty: 1,
+            loss_rate: 0,
+            unit_price: 0,
+            tax_excl_unit_price: 0,
+            supply_status: 'NORMAL',
+            line_cost: 0,
+            remark: ''
+          })
+          added++
+        }
+      })
+      if (added > 0) {
+        this.$message.success('已补充 ' + added + ' 项常用专属成本，请按需填写单价')
+        this.recalcDraft()
+      } else {
+        this.$message.info('常用专属成本项已全部存在')
+      }
     },
     removeLine (row) {
       const idx = this.draft.items.indexOf(row)
@@ -650,8 +773,22 @@ export default {
         this.recalcDraft()
       }
     },
-    onPriceInput (r) {
-      if (Number(r.unit_price || 0) > 0 && r.supply_status === 'MISSING_PRICE') {
+    onTaxInclChange (r) {
+      const p = Number(r.unit_price || 0)
+      if (Number(r.tax_excl_unit_price || 0) <= 0) {
+        this.$set(r, 'tax_excl_unit_price', p)
+      }
+      if (p > 0 && r.supply_status === 'MISSING_PRICE') {
+        r.supply_status = 'MANUAL_PRICE'
+      }
+      this.recalcDraft()
+    },
+    onTaxExclChange (r) {
+      const p = Number(r.tax_excl_unit_price || 0)
+      if (Number(r.unit_price || 0) <= 0) {
+        this.$set(r, 'unit_price', p)
+      }
+      if (p > 0 && r.supply_status === 'MISSING_PRICE') {
         r.supply_status = 'MANUAL_PRICE'
       }
       this.recalcDraft()
@@ -669,6 +806,8 @@ export default {
       }).then(r => {
         const res = r.data || {}
         d.total_cost = res.total_cost
+        d.shared_cost = res.shared_cost
+        d.exclusive_cost = res.exclusive_cost
         d.factory_cost = res.factory_cost
         d.factory_markup_pct = res.factory_markup_pct
         d.electronics_cost = res.electronics_cost
@@ -734,31 +873,18 @@ export default {
         this.saving = false
       }
     },
-    quickPushCost (r) {
-      if (!r.material_bar_code) {
-        this.$message.warning('该BOM尚未绑定商品，请先点击「同步商品」选择后再同步')
-        return
-      }
-      bomHttp.post('/api/erp-bom/' + r.id + '/push-erp', {
-        bar_code: r.material_bar_code,
-        material_name: r.material_name,
-        sync_to_ae: this.hasAePlugin
-      }).then(res => {
-        this.$message.success('已同步商品 [' + r.material_bar_code + '] 成本价为 ¥' + this.fmt(res.data.factory_cost, 4))
-      }).catch(e => this.$message.error(bomErrMsg(e, '同步成本价失败')))
+    cloneBom (r) {
+      bomHttp.post('/api/erp-bom/' + r.id + '/clone').then(res => {
+        const d = res.data || {}
+        this.$message.success('已复制快照：' + (d.bom_name || '副本'))
+        this.loadList()
+      }).catch(e => this.$message.error(bomErrMsg(e, '复制BOM失败')))
     },
     removeBom (id) {
       bomHttp.delete('/api/erp-bom/' + id).then(() => {
-        this.$message.success('已删除')
+        this.$message.success('已置为失效')
         this.loadList()
-      }).catch(e => this.$message.error(bomErrMsg(e, '删除失败')))
-    },
-    goOptimalForBom (bomId) {
-      this.$router.push({ path: '/bom/optimal', query: { bomId: String(bomId) } })
-    },
-    goMaterialQuote (matId) {
-      this.drawerVisible = false
-      this.$router.push({ path: '/bom/materials', query: { materialId: String(matId) } })
+      }).catch(e => this.$message.error(bomErrMsg(e, '失效操作失败')))
     }
   }
 }

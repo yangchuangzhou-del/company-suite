@@ -104,8 +104,11 @@ export const BillModalMixin = {
         }
       })
       this.$nextTick(() => {
-        this.form.setFieldsValue({'operTime':getNowFormatDateTime(), 'discount': 0,
-          'discountMoney': 0, 'discountLastMoney': 0, 'otherMoney': 0, 'changeAmount': 0, 'debt': 0})
+        const initFields = {'discount': 0, 'discountMoney': 0, 'discountLastMoney': 0, 'otherMoney': 0, 'changeAmount': 0, 'debt': 0}
+        if (this.form && this.form.getFieldInstance && this.form.getFieldInstance('operTime')) {
+          initFields['operTime'] = getNowFormatDateTime()
+        }
+        this.form.setFieldsValue(initFields)
       })
       this.$nextTick(() => {
         getAccount({}).then((res)=>{
@@ -133,7 +136,9 @@ export const BillModalMixin = {
         }
       })
       this.$nextTick(() => {
-        this.form.setFieldsValue({'operTime':getNowFormatDateTime()})
+        if (this.form && this.form.getFieldInstance && this.form.getFieldInstance('operTime')) {
+          this.form.setFieldsValue({'operTime':getNowFormatDateTime()})
+        }
       })
     },
     /** 查询某个tab的数据 */
@@ -250,15 +255,39 @@ export const BillModalMixin = {
       let that = this;
       getAction('/depot/findDepotByCurrentUser').then((res) => {
         if(res.code === 200){
-          let arr = res.data
+          let arr = res.data || []
+          const isPurchaseBill = (that.prefixNo === 'CGRK' || that.prefixNo === 'CGTH')
+          const isSaleBill = (that.prefixNo === 'XSCK' || that.prefixNo === 'XSTH' || that.prefixNo === 'LSCK' || that.prefixNo === 'LSTH')
+          const isTransferBill = (that.prefixNo === 'DBCK')
+          const filterDepotsForCol = (colKey) => {
+            if (isPurchaseBill) {
+              const matched = arr.filter(d => {
+                const dt = d.depotType || 'GENERAL'
+                return dt === 'RAW' || dt === 'GENERAL'
+              })
+              return matched.length > 0 ? matched : arr.filter(d => (d.depotType || 'GENERAL') !== 'PLATFORM')
+            }
+            if (isSaleBill) {
+              const matched = arr.filter(d => {
+                const dt = d.depotType || 'GENERAL'
+                return dt === 'FINISHED' || dt === 'GENERAL'
+              })
+              return matched.length > 0 ? matched : arr.filter(d => (d.depotType || 'GENERAL') !== 'PLATFORM')
+            }
+            if (isTransferBill && colKey === 'depotId') {
+              return arr.filter(d => (d.depotType || 'GENERAL') !== 'PLATFORM')
+            }
+            return arr
+          }
           for(let item of that.materialTable.columns){
             if(item.key == 'depotId' || item.key == 'anotherDepotId') {
+              let colArr = filterDepotsForCol(item.key)
               item.options = []
-              for(let i=0; i<arr.length; i++) {
+              for(let i=0; i<colArr.length; i++) {
                 let depotInfo = {};
-                depotInfo.value = arr[i].id + '' //注意-此处value必须为字符串格式
-                depotInfo.text = arr[i].depotName
-                depotInfo.title = arr[i].depotName
+                depotInfo.value = colArr[i].id + '' //注意-此处value必须为字符串格式
+                depotInfo.text = colArr[i].depotName
+                depotInfo.title = colArr[i].depotName
                 item.options.push(depotInfo)
               }
             }
@@ -487,6 +516,8 @@ export const BillModalMixin = {
           }
           break;
         case "barCode":
+          const pickedModalDepotId = window.__jSelectMaterialDepotId || ''
+          window.__jSelectMaterialDepotId = ''
           param = {
             barCode: value,
             organId: this.form.getFieldValue('organId'),
@@ -505,7 +536,7 @@ export const BillModalMixin = {
                     let mInfo = mList[i]
                     this.changeColumnShow(mInfo)
                     let mObj = this.parseInfoToObj(mInfo)
-                    mObj.depotId = mInfo.depotId
+                    mObj.depotId = pickedModalDepotId || mInfo.depotId || this.defaultDepotId
                     mObj.stock = mInfo.stock
                     mObj.snList = ''
                     mObj.batchNumber = ''
@@ -536,13 +567,16 @@ export const BillModalMixin = {
                 })
               } else {
                 //单个条码
-                let depotIdSelected = this.prefixNo !== 'CGDD' && this.prefixNo !== 'XSDD'? row.depotId: ''
+                let depotIdSelected = this.prefixNo !== 'CGDD' && this.prefixNo !== 'XSDD'? (pickedModalDepotId || row.depotId || this.defaultDepotId): ''
                 findStockByDepotAndBarCode({ depotId: depotIdSelected, barCode: row.barCode }).then((res) => {
                   if (res && res.code === 200) {
                     let mArr = []
                     let mInfo = mList[0]
                     this.changeColumnShow(mInfo)
                     let mInfoEx = this.parseInfoToObj(mInfo)
+                    if (pickedModalDepotId) {
+                      mInfoEx.depotId = pickedModalDepotId
+                    }
                     mInfoEx.stock = res.data.stock
                     mInfoEx.snList = ''
                     mInfoEx.batchNumber = ''
@@ -638,14 +672,14 @@ export const BillModalMixin = {
           operNumber = value-0
           taxRate = row.taxRate-0 //税率
           unitPrice = row.unitPrice-0 //单价
-          allPrice = (unitPrice*operNumber).toFixed(2)-0
+          allPrice = Number((unitPrice * operNumber).toFixed(6))
           if(this.materialPriceTaxFlag) {
-            let realAllPrice = (allPrice/(1+taxRate*0.01)).toFixed(2)-0
-            taxMoney = (realAllPrice*taxRate*0.01).toFixed(2)-0
+            let realAllPrice = Number((allPrice/(1+taxRate*0.01)).toFixed(6))
+            taxMoney = Number((realAllPrice*taxRate*0.01).toFixed(6))
             taxLastMoney = allPrice
           } else {
-            taxMoney =((taxRate*0.01)*allPrice).toFixed(2)-0
-            taxLastMoney = (allPrice + taxMoney).toFixed(2)-0
+            taxMoney = Number(((taxRate*0.01)*allPrice).toFixed(6))
+            taxLastMoney = Number((allPrice + taxMoney).toFixed(6))
           }
           target.setValues([{rowKey: row.id, values: {allPrice: allPrice, taxMoney: taxMoney, taxLastMoney: taxLastMoney}}])
           target.recalcAllStatisticsColumns()
@@ -655,14 +689,14 @@ export const BillModalMixin = {
           operNumber = row.operNumber-0 //数量
           unitPrice = value-0 //单价
           taxRate = row.taxRate-0 //税率
-          allPrice = (unitPrice*operNumber).toFixed(2)-0
+          allPrice = Number((unitPrice * operNumber).toFixed(6))
           if(this.materialPriceTaxFlag) {
-            let realAllPrice = (allPrice/(1+taxRate*0.01)).toFixed(2)-0
-            taxMoney = (realAllPrice*taxRate*0.01).toFixed(2)-0
+            let realAllPrice = Number((allPrice/(1+taxRate*0.01)).toFixed(6))
+            taxMoney = Number((realAllPrice*taxRate*0.01).toFixed(6))
             taxLastMoney = allPrice
           } else {
-            taxMoney =((taxRate*0.01)*allPrice).toFixed(2)-0
-            taxLastMoney = (allPrice + taxMoney).toFixed(2)-0
+            taxMoney = Number(((taxRate*0.01)*allPrice).toFixed(6))
+            taxLastMoney = Number((allPrice + taxMoney).toFixed(6))
           }
           target.setValues([{rowKey: row.id, values: {allPrice: allPrice, taxMoney: taxMoney, taxLastMoney: taxLastMoney}}])
           target.recalcAllStatisticsColumns()

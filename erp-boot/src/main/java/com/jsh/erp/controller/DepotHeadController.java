@@ -83,6 +83,7 @@ public class DepotHeadController extends BaseController {
         String hasDebt = StringUtil.getInfo(search, "hasDebt");
         String hasLastDebt = StringUtil.getInfo(search, "hasLastDebt");
         String status = StringUtil.getInfo(search, "status");
+        String execStatus = StringUtil.getInfo(search, "execStatus");
         String purchaseStatus = StringUtil.getInfo(search, "purchaseStatus");
         String number = StringUtil.getInfo(search, "number");
         String linkApply = StringUtil.getInfo(search, "linkApply");
@@ -96,8 +97,11 @@ public class DepotHeadController extends BaseController {
         Long accountId = StringUtil.parseStrLong(StringUtil.getInfo(search, "accountId"));
         String salesMan = StringUtil.getInfo(search, "salesMan");
         String remark = StringUtil.getInfo(search, "remark");
-        List<DepotHeadVo4List> list = depotHeadService.select(type, subType, hasDebt, hasLastDebt, status, purchaseStatus, number, linkApply, linkNumber,
-                beginTime, endTime, materialParam, organId, creator, depotId, accountId, salesMan, remark);
+        String isValid = StringUtil.getInfo(search, "isValid");
+        String dateField = StringUtil.getInfo(search, "dateField");
+        String trackingNo = StringUtil.getInfo(search, "trackingNo");
+        List<DepotHeadVo4List> list = depotHeadService.select(type, subType, hasDebt, hasLastDebt, status, execStatus, purchaseStatus, number, linkApply, linkNumber,
+                beginTime, endTime, materialParam, organId, creator, depotId, accountId, salesMan, remark, isValid, dateField, trackingNo);
         return getDataTable(list);
     }
 
@@ -176,18 +180,75 @@ public class DepotHeadController extends BaseController {
      * @return
      */
     @PostMapping(value = "/batchSetStatus")
-    @ApiOperation(value = "批量设置状态-审核或者反审核")
+    @ApiOperation(value = "批量审核")
     public String batchSetStatus(@RequestBody JSONObject jsonObject,
                                  HttpServletRequest request) throws Exception{
         Map<String, Object> objectMap = new HashMap<>();
         String status = jsonObject.getString("status");
         String ids = jsonObject.getString("ids");
-        int res = depotHeadService.batchSetStatus(status, ids);
+        Long depotId = jsonObject.getLong("depotId");
+        String actualTrackingNo = jsonObject.getString("actualTrackingNo");
+        String trackingDiffRemark = jsonObject.getString("trackingDiffRemark");
+        String auditRemark = jsonObject.getString("auditRemark");
+        String deliveryMethod = jsonObject.getString("deliveryMethod");
+        int res = depotHeadService.batchSetStatus(status, ids, depotId, actualTrackingNo, trackingDiffRemark, auditRemark, deliveryMethod);
         if(res > 0) {
             return returnJson(objectMap, ErpInfo.OK.name, ErpInfo.OK.code);
         } else {
             return returnJson(objectMap, ErpInfo.ERROR.name, ErpInfo.ERROR.code);
         }
+    }
+
+    @PostMapping(value = "/updatePurchaseExec")
+    @ApiOperation(value = "登记采购订单的购买途径、外部采购订单号与物流快递单号并推进执行状态")
+    public String updatePurchaseExec(@RequestBody JSONObject jsonObject,
+                                     HttpServletRequest request) throws Exception {
+        Map<String, Object> objectMap = new HashMap<>();
+        Long id = jsonObject.getLong("id");
+        Long organId = jsonObject.getLong("organId");
+        String purchaseChannel = jsonObject.getString("purchaseChannel");
+        String purchasePlatform = jsonObject.getString("purchasePlatform");
+        String externalOrderNo = jsonObject.getString("externalOrderNo");
+        String deliveryMethod = jsonObject.getString("deliveryMethod");
+        String expressCompany = jsonObject.getString("expressCompany");
+        String trackingNo = jsonObject.getString("trackingNo");
+        Integer execStatus = depotHeadService.updatePurchaseExec(
+                id, organId, purchaseChannel, purchasePlatform, externalOrderNo, deliveryMethod, expressCompany, trackingNo, request);
+        objectMap.put("execStatus", execStatus);
+        return returnJson(objectMap, ErpInfo.OK.name, ErpInfo.OK.code);
+    }
+
+    @PostMapping(value = "/batchUpdatePurchaseExec")
+    @ApiOperation(value = "批量登记采购订单的购买途径、外部订单号与物流快递信息")
+    public String batchUpdatePurchaseExec(@RequestBody JSONObject jsonObject,
+                                          HttpServletRequest request) throws Exception {
+        Map<String, Object> objectMap = new HashMap<>();
+        String ids = jsonObject.getString("ids");
+        Long organId = jsonObject.getLong("organId");
+        String purchaseChannel = jsonObject.getString("purchaseChannel");
+        String purchasePlatform = jsonObject.getString("purchasePlatform");
+        String externalOrderNo = jsonObject.getString("externalOrderNo");
+        String deliveryMethod = jsonObject.getString("deliveryMethod");
+        String expressCompany = jsonObject.getString("expressCompany");
+        String trackingNo = jsonObject.getString("trackingNo");
+        int count = depotHeadService.batchUpdatePurchaseExec(
+                ids, organId, purchaseChannel, purchasePlatform, externalOrderNo, deliveryMethod, expressCompany, trackingNo, request);
+        objectMap.put("count", count);
+        return returnJson(objectMap, ErpInfo.OK.name, ErpInfo.OK.code);
+    }
+
+    @PostMapping(value = "/batchUpdateInTracking")
+    @ApiOperation(value = "批量登记采购入库单的物流/快递单号")
+    public String batchUpdateInTracking(@RequestBody JSONObject jsonObject,
+                                        HttpServletRequest request) throws Exception {
+        Map<String, Object> objectMap = new HashMap<>();
+        String ids = jsonObject.getString("ids");
+        String deliveryMethod = jsonObject.getString("deliveryMethod");
+        String expressCompany = jsonObject.getString("expressCompany");
+        String trackingNo = jsonObject.getString("trackingNo");
+        int count = depotHeadService.batchUpdateInTracking(ids, deliveryMethod, expressCompany, trackingNo, request);
+        objectMap.put("count", count);
+        return returnJson(objectMap, ErpInfo.OK.name, ErpInfo.OK.code);
     }
 
     /**

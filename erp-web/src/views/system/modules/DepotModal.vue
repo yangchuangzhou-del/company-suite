@@ -25,6 +25,14 @@
           <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="仓库名称">
             <a-input placeholder="请输入仓库名称" v-decorator.trim="[ 'name', validatorRules.name]" />
           </a-form-item>
+          <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="仓库类型">
+            <a-select placeholder="请选择仓库类型" v-decorator="[ 'depotType', { initialValue: 'GENERAL' } ]">
+              <a-select-option value="RAW">原材料仓（采购入库/退货、生产领料）</a-select-option>
+              <a-select-option value="FINISHED">成品仓（完工入库、销售/零售出库）</a-select-option>
+              <a-select-option value="PLATFORM">第三方平台仓（仅调拨入库与平台发货）</a-select-option>
+              <a-select-option value="GENERAL">通用仓（原材料与成品均可用）</a-select-option>
+            </a-select>
+          </a-form-item>
           <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="仓库地址">
             <a-input placeholder="请输入仓库地址" v-decorator.trim="[ 'address' ]" />
           </a-form-item>
@@ -101,7 +109,7 @@
         this.visible = true;
         this.$nextTick(() => {
           this.form.setFieldsValue(pick(this.model,
-            'name', 'address', 'warehousing', 'truckage', 'principal', 'sort', 'remark'))
+            'name', 'depotType', 'address', 'warehousing', 'truckage', 'principal', 'sort', 'remark'))
           autoJumpNextInput('depotModal')
         });
       },

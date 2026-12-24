@@ -5,6 +5,7 @@
       :width="1200"
       :visible="visible"
       :confirmLoading="confirmLoading"
+      :zIndex="1300"
       :getContainer="() => $refs.container"
       :maskStyle="{'top':'93px','left':'154px'}"
       :wrapClassName="wrapClassNameInfo()"

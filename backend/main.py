@@ -55,10 +55,14 @@ from backend.host_config import (
     get_app_mode,
 )
 from backend.erp_bom import (
+    adjust_material_stock,
     analyze_bom_optimal_cost,
     apply_optimal_cost_to_bom,
+    clone_erp_bom,
     compute_item_and_summary,
+    create_production_plan,
     delete_erp_bom,
+    delete_production_plan,
     delete_supplier_quote,
     ensure_erp_bom_schema_and_menu,
     export_optimal_bom_xlsx,
@@ -66,17 +70,22 @@ from backend.erp_bom import (
     get_bom_config,
     get_erp_bom_detail,
     get_master_material_detail,
+    get_production_plan_detail,
     list_erp_boms,
+    list_erp_depots,
     list_erp_suppliers,
     list_master_materials,
+    list_material_stock_logs,
     list_price_book,
-    merge_master_materials,
+    list_production_plans,
     preview_bom_file,
     push_bom_cost_to_erp_material,
     recalc_boms_using_material,
     save_bom_record,
+    set_default_erp_depot,
     update_bom_config,
     update_master_material_meta,
+    update_production_plan_status,
     upsert_supplier_quote,
 )
 from backend.plugin_manager import (
@@ -133,6 +142,7 @@ class UnifiedSecurityMiddleware(BaseHTTPMiddleware):
         "/api/extension/risk-gate/acquire",
         "/api/extension/risk-gate/release",
         "/api/extension/sync-metrics",
+        "/api/extension/sync-report",
     }
 
     async def dispatch(self, request: Request, call_next):
@@ -207,10 +217,12 @@ class DisallowCacheMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
         path = request.url.path
+        norm_p = path.rstrip("/")
         if (
             path.startswith("/assets")
             or path.startswith("/ae/assets")
-            or path in ("/", "/ae/", "/jshERP-boot", "/jshERP-boot/")
+            or norm_p in ("", "/ae", "/dev", "/prd", "/jshERP-boot")
+            or norm_p.endswith(("/jshERP-boot", "/ae"))
             or path.endswith(".html")
             or path.endswith(".js")
             or path.endswith(".css")
@@ -425,13 +437,17 @@ class ErpBomConfigRequest(BaseModel):
 
 class MasterMaterialUpdateRequest(BaseModel):
     material_code: Optional[str] = None
-    category_type: Optional[str] = None
     part_name: Optional[str] = None
     spec: Optional[str] = None
+    footprint: Optional[str] = None
     mpn: Optional[str] = None
     brand: Optional[str] = None
     lcsc_code: Optional[str] = None
     unit: Optional[str] = None
+    pack_unit: Optional[str] = None
+    pack_qty: Optional[float] = None
+    default_supplier: Optional[str] = None
+    default_depot_id: Optional[int] = None
     default_loss_rate: Optional[float] = None
     std_price: Optional[float] = None
     notes: Optional[str] = None
@@ -748,10 +764,16 @@ def api_erp_bom_template():
 
 
 @app.get("/api/erp-bom/materials/search")
-def api_erp_bom_search_materials(q: str = "", limit: int = 30, request: FastApiRequest = None):
+def api_erp_bom_search_materials(
+    q: str = "",
+    limit: int = 30,
+    material_type: str = "PRODUCT",
+    request: FastApiRequest = None,
+):
     token = request.headers.get("X-Access-Token", "") if request else ""
     try:
-        return {"items": search_erp_materials(token, q=q, limit=min(max(limit, 1), 100))}
+        mt = None if (material_type or "").upper() == "ALL" else (material_type or "PRODUCT")
+        return {"items": search_erp_materials(token, q=q, limit=min(max(limit, 1), 100), material_type=mt)}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -864,28 +886,28 @@ def api_erp_bom_suppliers(request: FastApiRequest):
     return {"items": list_erp_suppliers(tenant_id=tenant_id)}
 
 
-@app.get("/api/erp-bom/master-materials")
-def api_erp_bom_master_materials(q: str = "", category_type: str = "", request: FastApiRequest = None):
+@app.get("/api/erp-bom/depots")
+def api_erp_bom_depots(request: FastApiRequest):
     _ensure_bom_ready()
     tenant_id = _get_tenant_id(request)
-    return {"items": list_master_materials(tenant_id=tenant_id, q=q, category_type=category_type)}
+    return {"items": list_erp_depots(tenant_id=tenant_id)}
 
 
-@app.post("/api/erp-bom/master-materials/merge")
-def api_erp_bom_merge_materials(req: MergeMasterMaterialsRequest, request: FastApiRequest):
+@app.put("/api/erp-bom/depots/{depot_id}/default")
+def api_erp_bom_set_default_depot(depot_id: int, request: FastApiRequest):
     _ensure_bom_ready()
     tenant_id = _get_tenant_id(request)
-    user_ctx = getattr(request.state, "user", None) or {}
-    op = str(user_ctx.get("username") or user_ctx.get("loginName") or "")
     try:
-        return merge_master_materials(
-            tenant_id=tenant_id,
-            target_material_id=req.target_material_id,
-            source_material_ids=req.source_material_ids,
-            operator_name=op,
-        )
+        return {"items": set_default_erp_depot(tenant_id=tenant_id, depot_id=depot_id)}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/erp-bom/master-materials")
+def api_erp_bom_master_materials(q: str = "", request: FastApiRequest = None):
+    _ensure_bom_ready()
+    tenant_id = _get_tenant_id(request)
+    return {"items": list_master_materials(tenant_id=tenant_id, q=q)}
 
 
 @app.delete("/api/erp-bom/master-materials/quotes/{quote_id}")
@@ -945,6 +967,106 @@ def api_erp_bom_recalc_using_material(material_id: int, req: RecalcUsingMaterial
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.post("/api/erp-bom/master-materials/{material_id}/stock")
+async def api_erp_bom_adjust_stock(material_id: int, request: FastApiRequest):
+    _ensure_bom_ready()
+    tenant_id = _get_tenant_id(request)
+    body = await request.json()
+    user_ctx = getattr(request.state, "user", None) or {}
+    op = str(user_ctx.get("username") or user_ctx.get("loginName") or "")
+    try:
+        return adjust_material_stock(
+            tenant_id=tenant_id,
+            material_id=material_id,
+            warehouse_type=str(body.get("warehouse_type") or "FACTORY"),
+            mode=str(body.get("mode") or "SET"),
+            qty=float(body.get("qty") or 0.0),
+            remark=str(body.get("remark") or ""),
+            operator_name=op,
+            creator_id=user_ctx.get("userId"),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/erp-bom/master-materials/{material_id}/stock-logs")
+def api_erp_bom_stock_logs(material_id: int, request: FastApiRequest, limit: int = 50):
+    _ensure_bom_ready()
+    tenant_id = _get_tenant_id(request)
+    return {"items": list_material_stock_logs(tenant_id=tenant_id, material_id=material_id, limit=limit)}
+
+
+@app.get("/api/erp-bom/production-plans")
+def api_erp_production_plans_list(
+    request: FastApiRequest,
+    q: str = "",
+    status: str = "",
+    date_from: str = "",
+    date_to: str = "",
+    page: int = 1,
+    page_size: int = 20,
+):
+    _ensure_bom_ready()
+    tenant_id = _get_tenant_id(request)
+    return list_production_plans(
+        tenant_id=tenant_id,
+        q=q,
+        status=status,
+        date_from=date_from,
+        date_to=date_to,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@app.post("/api/erp-bom/production-plans")
+async def api_erp_production_plans_create(request: FastApiRequest):
+    _ensure_bom_ready()
+    tenant_id = _get_tenant_id(request)
+    body = await request.json()
+    user_ctx = getattr(request.state, "user", None) or {}
+    op = str(user_ctx.get("username") or user_ctx.get("loginName") or "")
+    try:
+        return create_production_plan(
+            tenant_id=tenant_id,
+            payload=body,
+            operator_name=op,
+            creator_id=user_ctx.get("userId"),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/erp-bom/production-plans/{plan_id}")
+def api_erp_production_plans_detail(plan_id: int, request: FastApiRequest):
+    _ensure_bom_ready()
+    tenant_id = _get_tenant_id(request)
+    det = get_production_plan_detail(tenant_id=tenant_id, plan_id=plan_id)
+    if not det:
+        raise HTTPException(status_code=404, detail="未找到该生产计划")
+    return det
+
+
+@app.put("/api/erp-bom/production-plans/{plan_id}/status")
+async def api_erp_production_plans_status(plan_id: int, request: FastApiRequest):
+    _ensure_bom_ready()
+    tenant_id = _get_tenant_id(request)
+    body = await request.json()
+    try:
+        return update_production_plan_status(tenant_id=tenant_id, plan_id=plan_id, status=str(body.get("status") or ""))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/erp-bom/production-plans/{plan_id}")
+def api_erp_production_plans_delete(plan_id: int, request: FastApiRequest):
+    _ensure_bom_ready()
+    tenant_id = _get_tenant_id(request)
+    if not delete_production_plan(tenant_id=tenant_id, plan_id=plan_id):
+        raise HTTPException(status_code=404, detail="未找到该生产计划")
+    return {"success": True}
+
+
 @app.post("/api/erp-bom/optimal-analyze")
 def api_erp_bom_optimal_analyze(req: OptimalAnalyzeRequest, request: FastApiRequest):
     _ensure_bom_ready()
@@ -989,6 +1111,18 @@ def api_erp_bom_detail(bom_id: int, request: FastApiRequest):
     if not detail:
         raise HTTPException(status_code=404, detail="未找到该 BOM 成本方案")
     return detail
+
+
+@app.post("/api/erp-bom/{bom_id}/clone")
+def api_erp_bom_clone(bom_id: int, request: FastApiRequest):
+    _ensure_bom_ready()
+    tenant_id = _get_tenant_id(request)
+    user_ctx = getattr(request.state, "user", None) or {}
+    op = str(user_ctx.get("username") or user_ctx.get("loginName") or "")
+    try:
+        return clone_erp_bom(bom_id=bom_id, tenant_id=tenant_id, operator_name=op)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.delete("/api/erp-bom/{bom_id}")
@@ -1073,9 +1207,16 @@ if AE_PLUGIN_ACTIVE:
             raise HTTPException(status_code=500, detail=str(e))
 
     @app.get("/api/bridge/materials/search")
-    def api_bridge_search_materials(request: FastApiRequest, q: str = "", depot_id: Optional[int] = None, limit: int = 30):
+    def api_bridge_search_materials(
+        request: FastApiRequest,
+        q: str = "",
+        depot_id: Optional[int] = None,
+        limit: int = 30,
+        material_type: str = "PRODUCT",
+    ):
         token = request.headers.get("X-Access-Token", "")
-        return {"items": search_erp_materials(token, q=q, depot_id=depot_id, limit=limit)}
+        mt = None if (material_type or "").upper() == "ALL" else (material_type or "PRODUCT")
+        return {"items": search_erp_materials(token, q=q, depot_id=depot_id, limit=limit, material_type=mt)}
 
     @app.get("/api/bridge/skus/mappings")
     def api_bridge_sku_mappings(

@@ -1,23 +1,19 @@
 <template>
   <a-row :gutter="16">
-    <!-- 左侧：统一公共物料目录 -->
-    <a-col :md="10" :sm="24">
-      <a-card :bordered="false" title="公共物料主库（随导入BOM自动按品牌归集）">
-        <template slot="extra">
-          <a-button
-            size="small"
-            icon="branches"
-            :disabled="selectedKeys.length < 2"
-            @click="openMergeModal"
-          >合并重复 ({{ selectedKeys.length }})</a-button>
-        </template>
-
-        <div style="display: flex; gap: 6px; margin-bottom: 10px;">
-          <a-input-search v-model="matQuery" placeholder="搜编码 / 名称 / 规格 / MPN" allowClear @search="loadMaterials" />
-          <a-select v-model="catFilter" style="width: 120px;" @change="loadMaterials">
-            <a-select-option value="">全部分类</a-select-option>
-            <a-select-option v-for="c in categoryOptions" :key="c" :value="c">{{ c }}</a-select-option>
-          </a-select>
+    <!-- 左侧：物料中心主库 -->
+    <a-col :md="12" :sm="24">
+      <a-card :bordered="false" title="物料中心主库（关联仓库 · 实时库存 · 供应商比价）">
+        <div style="display: flex; gap: 8px; margin-bottom: 10px; align-items: center; flex-wrap: wrap;">
+          <a-input-search v-model="matQuery" placeholder="搜名称 / 规格 / 封装 / 品牌" allowClear style="flex: 1; min-width: 180px;" @search="loadMaterials" />
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <span style="font-size: 12px; color: #64748b; white-space: nowrap;">默认仓库:</span>
+            <a-select v-model="globalDefaultDepotId" size="small" style="width: 125px;" placeholder="选择默认仓库">
+              <a-select-option v-for="d in erpDepots" :key="d.id" :value="d.id">
+                {{ d.name }}{{ d.is_default ? ' (默认)' : '' }}
+              </a-select-option>
+            </a-select>
+            <a-button size="small" type="primary" ghost :loading="savingDefaultDepot" @click="saveGlobalDefaultDepot">设为默认</a-button>
+          </div>
         </div>
 
         <a-table
@@ -27,66 +23,100 @@
           rowKey="id"
           size="small"
           bordered
-          :rowSelection="{ selectedRowKeys: selectedKeys, onChange: onSelectChange }"
+          :scroll="{ x: 660 }"
           :customRow="customMatRow"
           :rowClassName="r => (activeDetail && activeDetail.material.id === r.id ? 'mat-row-active' : '')"
-          :pagination="{ pageSize: 15, size: 'small' }"
+          :pagination="{ pageSize: 100, showSizeChanger: true, pageSizeOptions: ['50', '100', '200'], size: 'small' }"
         >
-          <div slot="specSlot" slot-scope="t, r">
-            <div style="font-weight: 600; font-size: 12px;">
-              <a-tag v-if="r.material_code" color="blue" style="font-size: 10px;">{{ r.material_code }}</a-tag>
-              {{ r.part_name }} {{ r.spec }}
-            </div>
-            <div style="font-size: 11px; color: #64748b;">
-              <span>{{ r.category_type }}</span>
-              <span v-if="r.lcsc_code"> · {{ r.lcsc_code }}</span>
-              <span> · 引用 {{ r.bom_ref_count || 0 }} BOM</span>
-            </div>
+          <span slot="packSlot" slot-scope="t, r">{{ Number(r.pack_qty || 1) }} {{ r.unit || 'PCS' }}/{{ r.pack_unit || '盘' }}</span>
+          <div slot="stkSlot" slot-scope="t, r" style="font-size: 11px;">
+            <div style="color: #1d4ed8;"><b>{{ fmt(r.factory_stock, 0) }}</b></div>
+            <div v-if="r.default_depot_name" style="color: #64748b;">{{ r.default_depot_name }}</div>
           </div>
           <div slot="priceSlot" slot-scope="t, r">
-            <div>
-              <b>¥{{ fmt(r.std_price, 6) }}</b>
-              <a-tag v-if="Number(r.latest_trend_pct || 0) > 0" color="red" style="margin-left: 4px; font-size: 10px;">↑+{{ r.latest_trend_pct }}%</a-tag>
-              <a-tag v-else-if="Number(r.latest_trend_pct || 0) < 0" color="green" style="margin-left: 4px; font-size: 10px;">↓{{ r.latest_trend_pct }}%</a-tag>
-            </div>
-            <div style="font-size: 11px; color: #15803d;">
-              {{ r.brand_count || r.quote_count || 0 }}个品牌 · 低 ¥{{ fmt(r.best_price, 6) }}
-            </div>
+            <b>¥{{ fmt(r.std_price, 6) }}</b>
           </div>
         </a-table>
       </a-card>
     </a-col>
 
     <!-- 右侧：选中物料的多品牌自动对比 & Where-Used 反查 & 全量BOM联动改价 -->
-    <a-col :md="14" :sm="24">
+    <a-col :md="12" :sm="24">
       <a-card :bordered="false" :loading="detailLoading">
         <template slot="title">
           <span v-if="activeDetail">
-            物料品牌与成本详情 — {{ activeDetail.material.part_name }} {{ activeDetail.material.spec }}
+            物料详情与供应商比价 — {{ activeDetail.material.part_name }} {{ activeDetail.material.spec }}
           </span>
-          <span v-else>请选择左侧公共物料查看各导入 BOM 的品牌价格差异</span>
-        </template>
-        <template slot="extra">
-          <a-button size="small" type="primary" ghost icon="calculator" @click="$router.push('/bom/optimal')">
-            去按BOM统计最优成本 →
-          </a-button>
+          <span v-else>请选择左侧物料查看其包装单位、实时库存与不同供应商价格</span>
         </template>
 
         <div v-if="activeDetail">
           <!-- 核定单价 + 一键联动全量BOM -->
-          <div class="std-bar">
-            <div>
-              <div style="font-size: 12px; color: #475569;">当前核定标准含税单价 (CNY)</div>
-              <div style="display: flex; align-items: center; gap: 8px; margin-top: 4px;">
-                <a-input-number v-model="editStdPrice" :min="0" :step="0.01" :precision="6" style="width: 140px;" />
-                <a-button type="primary" icon="sync" :loading="recalcing" @click="applyPriceAndRecalcAll">
-                  保存单价并重算全部关联 BOM ({{ (activeDetail.used_in_boms || []).length }})
-                </a-button>
+          <div class="std-bar" style="flex-direction: column; align-items: stretch; gap: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+              <div>
+                <div style="font-size: 12px; color: #475569;">当前核定标准含税单价 (CNY)</div>
+                <div style="display: flex; align-items: center; gap: 8px; margin-top: 4px;">
+                  <a-input-number v-model="editStdPrice" :min="0" :step="0.01" :precision="6" style="width: 140px;" />
+                  <a-button type="primary" icon="sync" :loading="recalcing" @click="applyPriceAndRecalcAll">
+                    保存单价并重算全部关联 BOM ({{ (activeDetail.used_in_boms || []).length }})
+                  </a-button>
+                </div>
+              </div>
+              <div style="font-size: 12px; color: #475569; text-align: right;">
+                <div>封装: <b>{{ activeDetail.material.footprint || '-' }}</b> · 品牌: <b>{{ activeDetail.material.brand || '-' }}</b></div>
+                <div>默认损耗: <b>{{ activeDetail.material.default_loss_rate }}%</b> · 最小包装: <b>{{ Number(activeDetail.material.pack_qty || 1) }}{{ activeDetail.material.unit || 'PCS' }}/{{ activeDetail.material.pack_unit || '盘' }}</b></div>
               </div>
             </div>
-            <div style="font-size: 12px; color: #475569; text-align: right;">
-              <div>编码: <b>{{ activeDetail.material.material_code }}</b> · 分类: <b>{{ activeDetail.material.category_type }}</b></div>
-              <div>默认损耗: <b>{{ activeDetail.material.default_loss_rate }}%</b> · 已合并别名: <b>{{ (activeDetail.aliases || []).length }}</b></div>
+
+            <!-- 包装单位、关联仓库、供应商与实时库存 -->
+            <div style="border-top: 1px dashed #cbd5e1; padding-top: 10px;">
+              <a-row :gutter="8" type="flex" align="bottom">
+                <a-col :md="4" :sm="8">
+                  <div class="mini-lbl">基础单位</div>
+                  <a-input v-model="metaForm.unit" size="small" placeholder="PCS/个" />
+                </a-col>
+                <a-col :md="4" :sm="8">
+                  <div class="mini-lbl">采购单位</div>
+                  <a-input v-model="metaForm.pack_unit" size="small" placeholder="盘/卷/盒" />
+                </a-col>
+                <a-col :md="4" :sm="8">
+                  <div class="mini-lbl">每{{ metaForm.pack_unit || '盘' }}数量</div>
+                  <a-input-number v-model="metaForm.pack_qty" :min="1" :step="100" size="small" style="width: 100%;" />
+                </a-col>
+                <a-col :md="6" :sm="12">
+                  <div class="mini-lbl">关联仓库</div>
+                  <a-select v-model="metaForm.default_depot_id" size="small" style="width: 100%;" placeholder="选择仓库">
+                    <a-select-option v-for="d in erpDepots" :key="d.id" :value="d.id">
+                      {{ d.name }}{{ d.is_default ? ' (默认)' : '' }}
+                    </a-select-option>
+                  </a-select>
+                </a-col>
+                <a-col :md="6" :sm="12">
+                  <div class="mini-lbl">默认供应商</div>
+                  <a-auto-complete v-model="metaForm.default_supplier" :dataSource="erpSuppliers" size="small" placeholder="选填ERP供应商" style="width: 100%;" />
+                </a-col>
+              </a-row>
+              <div style="margin-top: 8px; text-align: right;">
+                <a-button size="small" type="primary" ghost :loading="savingMeta" @click="saveMaterialMeta">保存单位 / 仓库 / 供应商</a-button>
+              </div>
+
+              <a-row :gutter="10" style="margin-top: 10px;">
+                <a-col :md="24" :sm="24">
+                  <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                      <div style="font-size: 11px; color: #1d4ed8;">
+                        本厂仓库实时库存
+                        <a-tag v-if="activeDetail.material.default_depot_name" color="blue" style="margin-left: 4px; font-size: 11px;">{{ activeDetail.material.default_depot_name }}</a-tag>
+                      </div>
+                      <div style="font-size: 16px; font-weight: 700; color: #1e3a8a;">
+                        {{ fmt(activeDetail.material.factory_stock, 0) }} {{ activeDetail.material.unit || 'PCS' }}
+                      </div>
+                    </div>
+                    <a-button size="small" type="primary" @click="openStockModal('FACTORY')">入库 / 盘点</a-button>
+                  </div>
+                </a-col>
+              </a-row>
             </div>
           </div>
 
@@ -249,6 +279,26 @@
                 <a-table-column title="BOM总成本" dataIndex="bom_total_cost" width="95"><template slot-scope="t"><b>¥{{ fmt(t, 4) }}</b></template></a-table-column>
               </a-table>
             </a-tab-pane>
+            <a-tab-pane key="stockLogs" :tab="'库存变动流水 (' + stockLogs.length + ')'">
+              <a-table :dataSource="stockLogs" rowKey="id" size="small" bordered :pagination="{ pageSize: 10 }">
+                <a-table-column title="时间" dataIndex="created_at" width="150" />
+                <a-table-column title="仓库" dataIndex="warehouse_type" width="95">
+                  <template slot-scope="t">
+                    <a-tag color="blue">本厂仓库</a-tag>
+                  </template>
+                </a-table-column>
+                <a-table-column title="变动数量" dataIndex="delta_qty" width="95">
+                  <template slot-scope="t">
+                    <b :style="{ color: Number(t) >= 0 ? '#15803d' : '#dc2626' }">{{ Number(t) >= 0 ? '+' : '' }}{{ fmt(t, 0) }}</b>
+                  </template>
+                </a-table-column>
+                <a-table-column title="变动后结存" dataIndex="after_qty" width="95">
+                  <template slot-scope="t"><b>{{ fmt(t, 0) }}</b></template>
+                </a-table-column>
+                <a-table-column title="关联单号" dataIndex="ref_order_no" width="130" />
+                <a-table-column title="说明" dataIndex="remark" />
+              </a-table>
+            </a-tab-pane>
           </a-tabs>
         </div>
 
@@ -256,19 +306,40 @@
       </a-card>
     </a-col>
 
-    <!-- 合并重复物料确认弹窗 -->
-    <a-modal v-model="mergeVisible" title="合并重复物料为一个标准主档" :confirmLoading="merging" @ok="confirmMerge">
-      <div style="margin-bottom: 10px; font-size: 13px; color: #475569;">
-        请选择保留哪一个作为<b>标准主物料</b>（其余选中项的报价与 BOM 引用将全部合并迁入，并自动记住为别名）：
-      </div>
-      <a-radio-group v-model="mergeTargetId">
-        <div v-for="m in mergeCandidates" :key="m.id" style="margin-bottom: 6px;">
-          <a-radio :value="m.id">
-            <b>[{{ m.material_code }}]</b> {{ m.part_name }} {{ m.spec }} (¥{{ fmt(m.std_price, 6) }} · 引用 {{ m.bom_ref_count }} BOM)
-          </a-radio>
-        </div>
-      </a-radio-group>
+    <!-- 库存调整弹窗（极简版） -->
+    <a-modal
+      v-model="stockModalVisible"
+      title="库存调整"
+      :width="380"
+      :confirmLoading="savingStock"
+      @ok="submitStockAdjust"
+    >
+      <a-form :label-col="{ span: 5 }" :wrapper-col="{ span: 19 }">
+        <a-form-item label="方式" style="margin-bottom: 12px;">
+          <a-radio-group v-model="stockForm.mode" size="small">
+            <a-radio-button value="DELTA">增减</a-radio-button>
+            <a-radio-button value="SET">盘点</a-radio-button>
+          </a-radio-group>
+        </a-form-item>
+        <a-form-item label="数量" style="margin-bottom: 12px;">
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <a-input-number v-model="stockForm.inputQty" :step="1" style="flex: 1;" />
+            <a-select v-if="Number(metaForm.pack_qty || 1) > 1" v-model="stockForm.inputUnit" size="small" style="width: 72px;">
+              <a-select-option value="PCS">{{ metaForm.unit || 'PCS' }}</a-select-option>
+              <a-select-option value="PACK">{{ metaForm.pack_unit || '盘' }}</a-select-option>
+            </a-select>
+            <span v-else style="color: #64748b; font-size: 12px;">{{ metaForm.unit || 'PCS' }}</span>
+          </div>
+          <div v-if="stockForm.inputUnit === 'PACK' && Number(metaForm.pack_qty || 1) > 1" style="font-size: 11px; color: #64748b; margin-top: 2px;">
+            = {{ computedStockDelta }} {{ metaForm.unit || 'PCS' }}
+          </div>
+        </a-form-item>
+        <a-form-item label="备注" style="margin-bottom: 0;">
+          <a-input v-model="stockForm.remark" placeholder="选填" />
+        </a-form-item>
+      </a-form>
     </a-modal>
+
   </a-row>
 </template>
 
@@ -280,18 +351,25 @@ export default {
   data () {
     return {
       matQuery: '',
-      catFilter: '',
-      categoryOptions: ['原材料', '包装辅料', '加工制费', '人工费用'],
       matsLoading: false,
       materials: [],
-      selectedKeys: [],
-      erpSuppliers: ['嘉立创'],
+      erpSuppliers: [],
+      erpDepots: [],
+      globalDefaultDepotId: undefined,
+      savingDefaultDepot: false,
 
       detailLoading: false,
       activeDetail: null,
       editStdPrice: 0,
       recalcing: false,
       lastRecalcDiffs: [],
+
+      savingMeta: false,
+      metaForm: { unit: 'PCS', pack_unit: '盘', pack_qty: 1, default_supplier: '', default_depot_id: undefined },
+      stockLogs: [],
+      stockModalVisible: false,
+      savingStock: false,
+      stockForm: { warehouse_type: 'FACTORY', mode: 'DELTA', inputUnit: 'PACK', inputQty: 1, remark: '' },
 
       showManualQuote: false,
       savingQuote: false,
@@ -309,19 +387,30 @@ export default {
         is_preferred: false
       },
 
-      mergeVisible: false,
-      merging: false,
-      mergeTargetId: null,
-      mergeCandidates: [],
-
       matCols: [
-        { title: '物料规格 / 编码 / 引用数', key: 'spec', scopedSlots: { customRender: 'specSlot' } },
-        { title: '核定标准价 / 最低报价', key: 'price', width: 145, align: 'right', scopedSlots: { customRender: 'priceSlot' } }
+        { title: '序号', key: 'seq', width: 46, align: 'center', customRender: (t, r, i) => i + 1 },
+        { title: '名称', dataIndex: 'part_name', width: 88 },
+        { title: '规格', dataIndex: 'spec', width: 150 },
+        { title: '封装', dataIndex: 'footprint', width: 80 },
+        { title: '品牌', dataIndex: 'brand', width: 92 },
+        { title: '最小包装', key: 'pack', width: 92, align: 'center', scopedSlots: { customRender: 'packSlot' } },
+        { title: '实时库存', key: 'stk', width: 84, scopedSlots: { customRender: 'stkSlot' } },
+        { title: '单价', key: 'price', width: 90, align: 'right', scopedSlots: { customRender: 'priceSlot' } }
       ]
+    }
+  },
+  computed: {
+    computedStockDelta () {
+      const q = Number(this.stockForm.inputQty || 0)
+      if (this.stockForm.inputUnit === 'PACK') {
+        return Number((q * Math.max(1, Number(this.metaForm.pack_qty || 1))).toFixed(4))
+      }
+      return q
     }
   },
   created () {
     this.loadSuppliers()
+    this.loadDepots()
     this.loadMaterials().then(() => {
       const qid = this.$route && this.$route.query && this.$route.query.materialId
       if (qid) {
@@ -336,23 +425,37 @@ export default {
     loadSuppliers () {
       bomHttp.get('/api/erp-bom/suppliers').then(r => {
         const list = ((r.data && r.data.items) || []).map(x => x.supplier).filter(Boolean)
-        if (list.indexOf('嘉立创') === -1) list.unshift('嘉立创')
         this.erpSuppliers = list
       }).catch(() => {})
+    },
+    loadDepots () {
+      bomHttp.get('/api/erp-bom/depots').then(r => {
+        const list = (r.data && r.data.items) || []
+        this.erpDepots = list
+        const def = list.find(d => d.is_default) || list[0]
+        if (def) this.globalDefaultDepotId = def.id
+      }).catch(() => {})
+    },
+    saveGlobalDefaultDepot () {
+      if (!this.globalDefaultDepotId) return
+      this.savingDefaultDepot = true
+      bomHttp.put('/api/erp-bom/depots/' + this.globalDefaultDepotId + '/default')
+        .then(r => {
+          this.erpDepots = (r.data && r.data.items) || []
+          this.$message.success('已更新默认仓库')
+          this.loadMaterials()
+          if (this.activeDetail) this.loadDetail(this.activeDetail.material.id)
+        })
+        .catch(e => this.$message.error(bomErrMsg(e, '设置默认仓库失败')))
+        .finally(() => { this.savingDefaultDepot = false })
     },
     loadMaterials () {
       this.matsLoading = true
       return bomHttp.get('/api/erp-bom/master-materials', {
-        params: { q: this.matQuery || '', category_type: this.catFilter || '' }
+        params: { q: this.matQuery || '' }
       }).then(r => {
-        const items = (r.data && r.data.items) || []
-        this.materials = items
-        const defaults = ['原材料', '包装辅料', '加工制费', '人工费用']
-        const merged = [...defaults]
-        this.categoryOptions.forEach(c => { if (c && merged.indexOf(c) === -1) merged.push(c) })
-        items.forEach(m => { if (m.category_type && merged.indexOf(m.category_type) === -1) merged.push(m.category_type) })
-        this.categoryOptions = merged
-      }).catch(e => this.$message.error(bomErrMsg(e, '加载公共物料库失败'))).finally(() => {
+        this.materials = (r.data && r.data.items) || []
+      }).catch(e => this.$message.error(bomErrMsg(e, '加载物料中心失败'))).finally(() => {
         this.matsLoading = false
       })
     },
@@ -370,10 +473,71 @@ export default {
       bomHttp.get('/api/erp-bom/master-materials/' + matId)
         .then(r => {
           this.activeDetail = r.data
-          this.editStdPrice = Number((r.data && r.data.material && r.data.material.std_price) || 0)
+          const mat = (r.data && r.data.material) || {}
+          this.editStdPrice = Number(mat.std_price || 0)
+          this.metaForm = {
+            unit: mat.unit || 'PCS',
+            pack_unit: mat.pack_unit || '盘',
+            pack_qty: Number(mat.pack_qty || 1),
+            default_supplier: mat.default_supplier || '',
+            default_depot_id: mat.default_depot_id || this.globalDefaultDepotId
+          }
+          this.loadStockLogs(matId)
         })
         .catch(e => this.$message.error(bomErrMsg(e, '加载详情失败')))
         .finally(() => { this.detailLoading = false })
+    },
+    loadStockLogs (matId) {
+      bomHttp.get('/api/erp-bom/master-materials/' + matId + '/stock-logs')
+        .then(r => { this.stockLogs = (r.data && r.data.items) || [] })
+        .catch(() => { this.stockLogs = [] })
+    },
+    saveMaterialMeta () {
+      if (!this.activeDetail) return
+      const mid = this.activeDetail.material.id
+      this.savingMeta = true
+      bomHttp.put('/api/erp-bom/master-materials/' + mid, {
+        unit: this.metaForm.unit || 'PCS',
+        pack_unit: this.metaForm.pack_unit || '盘',
+        pack_qty: Number(this.metaForm.pack_qty || 1),
+        default_supplier: this.metaForm.default_supplier || '',
+        default_depot_id: this.metaForm.default_depot_id || null
+      }).then(r => {
+        this.activeDetail = r.data
+        this.$message.success('已保存物料单位、关联仓库与默认供应商')
+        this.loadMaterials()
+      }).catch(e => this.$message.error(bomErrMsg(e, '保存失败'))).finally(() => {
+        this.savingMeta = false
+      })
+    },
+    openStockModal () {
+      this.stockForm = {
+        warehouse_type: 'FACTORY',
+        mode: 'DELTA',
+        inputUnit: Number(this.metaForm.pack_qty || 1) > 1 ? 'PACK' : 'PCS',
+        inputQty: 1,
+        remark: ''
+      }
+      this.stockModalVisible = true
+    },
+    submitStockAdjust () {
+      if (!this.activeDetail) return
+      const mid = this.activeDetail.material.id
+      this.savingStock = true
+      bomHttp.post('/api/erp-bom/master-materials/' + mid + '/stock', {
+        warehouse_type: this.stockForm.warehouse_type,
+        mode: this.stockForm.mode,
+        qty: this.computedStockDelta,
+        remark: this.stockForm.remark
+      }).then(r => {
+        this.activeDetail = r.data
+        this.stockModalVisible = false
+        this.$message.success('实时库存已更新并记入流水')
+        this.loadStockLogs(mid)
+        this.loadMaterials()
+      }).catch(e => this.$message.error(bomErrMsg(e, '调整库存失败'))).finally(() => {
+        this.savingStock = false
+      })
     },
     resetQuoteForm () {
       this.quoteForm = {
@@ -462,31 +626,6 @@ export default {
         this.loadDetail(mid)
         this.loadMaterials()
       }).catch(e => this.$message.error(bomErrMsg(e, '重算失败'))).finally(() => { this.recalcing = false })
-    },
-    onSelectChange (keys) {
-      this.selectedKeys = keys || []
-    },
-    openMergeModal () {
-      const map = {}
-      this.materials.forEach(m => { map[m.id] = m })
-      this.mergeCandidates = this.selectedKeys.map(k => map[k]).filter(Boolean)
-      if (this.mergeCandidates.length < 2) return
-      this.mergeTargetId = this.mergeCandidates[0].id
-      this.mergeVisible = true
-    },
-    confirmMerge () {
-      const srcIds = this.mergeCandidates.map(x => x.id).filter(id => id !== this.mergeTargetId)
-      this.merging = true
-      bomHttp.post('/api/erp-bom/master-materials/merge', {
-        target_material_id: this.mergeTargetId,
-        source_material_ids: srcIds
-      }).then(() => {
-        this.$message.success('重复物料已合并归档')
-        this.mergeVisible = false
-        this.selectedKeys = []
-        this.loadMaterials()
-        this.loadDetail(this.mergeTargetId)
-      }).catch(e => this.$message.error(bomErrMsg(e, '合并失败'))).finally(() => { this.merging = false })
     }
   }
 }

@@ -23,6 +23,7 @@ export const BillListMixin = {
       dateFormat: 'YYYY-MM-DD',
       billExcelUrl: '',
       defaultDepotId: '',
+      depotList: [],
       supList: [],
       cusList: [],
       retailList: [],
@@ -483,7 +484,7 @@ export const BillListMixin = {
       this.$refs.modalForm.materialTable.columns[columnIndex].type = FormTypes.popupJsh
     },
     myHandleEdit(record) {
-      if(record.status === '0') {
+      if(record.status === '0' || record.status === '4') {
         this.$refs.modalForm.action = "edit";
         if(this.btnEnableList.indexOf(2)===-1) {
           this.$refs.modalForm.isCanCheck = false
@@ -496,15 +497,26 @@ export const BillListMixin = {
           }
         })
       } else {
-        this.$message.warning("抱歉，只有未审核的单据才能编辑，请先进行反审核！")
+        this.$message.warning("抱歉，只有未审核或审核不通过的单据才能编辑！")
       }
     },
     myHandleDelete(record) {
-      if(record.status === '0') {
+      if(record.status === '0' || record.status === '4') {
         this.handleDelete(record.id)
       } else {
-        this.$message.warning("抱歉，只有未审核的单据才能删除，请先进行反审核！")
+        this.$message.warning("抱歉，只有未审核或审核不通过的单据才能失效！")
       }
+    },
+    myHandleRowAudit(record) {
+      if (!record || !record.id || !this.url.batchSetStatusUrl) return
+      this.$auditDecision({
+        title: `单据审核 — ${record.number || ''}`,
+        onConfirm: ({ status, auditRemark }) => postAction(this.url.batchSetStatusUrl, { status, ids: String(record.id), auditRemark }),
+        onSuccess: ({ status }) => {
+          this.$message.success(status === '4' ? '已标记为审核不通过' : '审核通过成功')
+          this.loadData()
+        }
+      })
     },
     myHandleDetail(record, type, prefixNo) {
       if(this.btnEnableList.indexOf(7)===-1) {
@@ -857,7 +869,7 @@ export const BillListMixin = {
         this.$message.warning('只能选择一条记录！')
       } else {
         let info = this.selectionRows[0]
-        if(info.status === '1' || info.status === '3') {
+        if(info.status === '1' && Number(info.execStatus || 0) !== 2) {
           let linkType = 'basic'
           if(type === '转采购订单-以销定购') {
             linkType = 'purchase'

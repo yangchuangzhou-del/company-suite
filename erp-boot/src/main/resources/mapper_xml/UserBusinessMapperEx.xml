@@ -3,7 +3,7 @@
 <mapper namespace="com.jsh.erp.datasource.mappers.UserBusinessMapperEx">
     <update id="batchDeleteUserBusinessByIds">
         update jsh_user_business
-        set delete_flag='1'
+        set delete_flag='1', is_valid=1
         where 1=1
         and id in (
         <foreach collection="ids" item="id" separator=",">

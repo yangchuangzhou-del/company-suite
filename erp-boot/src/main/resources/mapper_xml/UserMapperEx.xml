@@ -70,7 +70,7 @@
     </select>
     <update id="batDeleteOrUpdateUser">
         update jsh_user
-        set delete_flag = '1'
+        set delete_flag = '1', is_valid=1
         where id in (
         <foreach collection="ids" item="id" separator=",">
             #{id}

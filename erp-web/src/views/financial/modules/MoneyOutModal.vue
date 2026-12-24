@@ -37,14 +37,14 @@
               </a-select>
             </a-form-item>
           </a-col>
-          <a-col :lg="6" :md="12" :sm="24">
+          <a-col :lg="6" :md="12" :sm="24" v-show="false">
             <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
               <j-date v-decorator="['billTime', validatorRules.billTime]" :show-time="true"/>
             </a-form-item>
           </a-col>
-          <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
-              <a-input placeholder="请输入单据编号" v-decorator.trim="[ 'billNo', validatorRules.billNo ]" />
+          <a-col :lg="6" :md="12" :sm="24" v-show="action !== 'add'">
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="付款单号">
+              <a-input placeholder="请输入付款单号" v-decorator.trim="[ 'billNo', validatorRules.billNo ]" / :readOnly="true">
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">
@@ -207,7 +207,7 @@
           loading: false,
           dataSource: [],
           columns: [
-            { title: '采购单据编号',key: 'billNumber',width: '20%', type: FormTypes.input, readonly: true },
+            { title: '采购付款单号',key: 'billNumber',width: '20%', type: FormTypes.input, readonly: true },
             { title: '应付欠款',key: 'needDebt', width: '10%', type: FormTypes.inputNumber, statistics: true, readonly: true },
             { title: '已付欠款', key: 'finishDebt', width: '10%', type: FormTypes.inputNumber, statistics: true, readonly: true },
             { title: '本次付款',key: 'eachAmount', width: '10%', type: FormTypes.inputNumber, statistics: true, placeholder: '请输入${title}',
@@ -225,7 +225,7 @@
             rules: [{ required: true, message: '请选择单据日期!' }]
           },
           billNo:{
-            rules: [{ required: true, message: '请输入单据编号!' }]
+            rules: [{ required: true, message: '请输入付款单号!' }]
           },
           accountId:{
             rules: [{ required: true, message: '请选择付款账户!' }]

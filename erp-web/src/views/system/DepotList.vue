@@ -30,9 +30,6 @@
         <!-- 操作按钮区域 -->
         <div class="table-operator"  style="margin-top: 5px">
           <a-button v-if="btnEnableList.indexOf(1)>-1" @click="handleAdd" type="primary" icon="plus">新增</a-button>
-          <a-button v-if="btnEnableList.indexOf(1)>-1" @click="batchDel" icon="delete">删除</a-button>
-          <a-button v-if="btnEnableList.indexOf(1)>-1" @click="batchSetStatus(true)" icon="check-square">启用</a-button>
-          <a-button v-if="btnEnableList.indexOf(1)>-1" @click="batchSetStatus(false)" icon="close-square">禁用</a-button>
         </div>
         <!-- table区域-begin -->
         <div>
@@ -46,7 +43,6 @@
             :pagination="ipagination"
             :scroll="scroll"
             :loading="loading"
-            :rowSelection="{selectedRowKeys: selectedRowKeys, onChange: onSelectChange}"
             @change="handleTableChange">
             <span slot="action" slot-scope="text, record">
               <a v-if="btnEnableList.indexOf(1)>-1 && depotFlag === '1'" @click="btnSetUser(record)">分配用户</a>
@@ -65,6 +61,12 @@
             <template slot="customRenderEnabledFlag" slot-scope="enabled">
               <a-tag v-if="enabled" color="green">启用</a-tag>
               <a-tag v-if="!enabled" color="orange">禁用</a-tag>
+            </template>
+            <template slot="customRenderDepotType" slot-scope="depotType">
+              <span v-if="depotType === 'RAW'">原材料仓</span>
+              <span v-else-if="depotType === 'FINISHED'">成品仓</span>
+              <span v-else-if="depotType === 'PLATFORM'">第三方平台仓</span>
+              <span v-else>通用仓</span>
             </template>
             <template slot="customRenderFlag" slot-scope="isDefault">
               <a-tag v-if="isDefault" color="green">是</a-tag>
@@ -133,6 +135,7 @@
             scopedSlots: { customRender: 'action' },
           },
           {title: '仓库名称', dataIndex: 'name', width: 200},
+          {title: '仓库类型', dataIndex: 'depotType', width: 120, align: 'center', scopedSlots: { customRender: 'customRenderDepotType' }},
           {title: '仓库地址', dataIndex: 'address', width: 200},
           {title: '仓储费', dataIndex: 'warehousing', width: 80},
           {title: '搬运费', dataIndex: 'truckage', width: 80},

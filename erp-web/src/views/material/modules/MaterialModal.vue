@@ -41,7 +41,28 @@
                   比如牛奶有瓶和箱两种单位，12瓶=1箱，这就构成了多单位，多单位中有个换算比例">
                   <a-row class="form-row" :gutter="24">
                     <a-col :lg="15" :md="15" :sm="24" style="padding:0px 0px 0px 12px;">
-                      <a-input placeholder="输入单位" v-if="!unitChecked" v-decorator.trim="[ 'unit', validatorRules.unit ]" @change="onlyUnitOnChange" />
+                      <a-select
+                        v-if="!unitChecked"
+                        placeholder="请选择单位"
+                        showSearch
+                        allowClear
+                        optionFilterProp="children"
+                        :dropdownMatchSelectWidth="false"
+                        v-decorator="[ 'unit', validatorRules.unit ]"
+                        @change="onlyUnitOnChange"
+                      >
+                        <div slot="dropdownRender" slot-scope="menu">
+                          <v-nodes :vnodes="menu" />
+                          <a-divider style="margin: 4px 0;" />
+                          <div style="display:flex; padding: 4px 8px; gap: 4px;" @mousedown="e => e.preventDefault()">
+                            <a-input size="small" v-model="customUnitInput" placeholder="自定义单位" @pressEnter="addCustomSingleUnit" />
+                            <a-button size="small" type="primary" @click="addCustomSingleUnit">添加</a-button>
+                          </div>
+                        </div>
+                        <a-select-option v-for="u in singleUnitOptions" :key="u" :value="u">
+                          {{ u }}
+                        </a-select-option>
+                      </a-select>
                       <a-select :value="unitList" placeholder="选择多单位" v-decorator="[ 'unitId', validatorRules.unitId ]" @change="manyUnitOnChange"
                         showSearch optionFilterProp="children" v-if="unitChecked" :dropdownMatchSelectWidth="false">
                         <div slot="dropdownRender" slot-scope="menu">
@@ -92,6 +113,15 @@
               </a-col>
             </a-row>
             <a-row class="form-row" :gutter="24">
+              <a-col :md="6" :sm="24">
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="类型">
+                  <a-select placeholder="请选择类型" v-decorator="[ 'materialType', { initialValue: 'PRODUCT' } ]">
+                    <a-select-option value="PRODUCT">成品</a-select-option>
+                    <a-select-option value="MATERIAL">原材料</a-select-option>
+                    <a-select-option value="SEMI">半成品</a-select-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
               <a-col :md="6" :sm="24">
                 <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="基础重量" data-step="9" data-title="基础重量"
                   data-intro="请填写基本单位对应的重量，用于计算按重量分摊费用时单据中各行商品分摊的费用成本">
@@ -324,6 +354,9 @@
         activeKey: '1',
         categoryTree: [],
         unitList: [],
+        customUnitInput: '',
+        customSingleUnits: [],
+        defaultSingleUnits: ['个', '套', '件', '只', '台', 'PCS', '盒', '箱', '包', '盘', '卷', '米', '千克', '克', '瓶', '支', '块', '张', '根', '条', '对', '组'],
         depotList: [],
         fileList:[],
         unitStatus: false,
@@ -431,7 +464,7 @@
           },
           unit:{
             rules: [
-              { required: true, message: '请输入单位!' }
+              { required: true, message: '请选择单位!' }
             ]
           },
           unitId:{
@@ -446,6 +479,20 @@
           materialsExtendList: '/materialsExtend/getDetailList',
           depotWithStock: '/depot/getAllListWithStock'
         }
+      }
+    },
+    computed: {
+      singleUnitOptions () {
+        const set = new Set(this.defaultSingleUnits)
+        ;(this.customSingleUnits || []).forEach(u => { if (u) set.add(u) })
+        ;(this.unitList || []).forEach(item => {
+          if (item && item.basicUnit) set.add(String(item.basicUnit).trim())
+          if (item && item.otherUnit && String(item.otherUnit).trim() !== '1') set.add(String(item.otherUnit).trim())
+        })
+        if (this.model && this.model.unit) {
+          set.add(String(this.model.unit).trim())
+        }
+        return Array.from(set).filter(Boolean)
       }
     },
     created () {
@@ -519,7 +566,7 @@
         }
         this.$nextTick(() => {
           this.form.setFieldsValue(pick(this.model, 'name', 'standard', 'unit', 'unitId', 'model', 'color', 'brand', 'mnemonic',
-            'categoryId','enableSerialNumber','enableBatchNumber','position','expiryNum','weight','remark','mfrs',
+            'categoryId','materialType','enableSerialNumber','enableBatchNumber','position','expiryNum','weight','remark','mfrs',
             'otherField1','otherField2','otherField3','manySku','skuOne','skuTwo','skuThree'))
           autoJumpNextInput('materialHeadModal')
           autoJumpNextInput('materialDetailModal')
@@ -1255,15 +1302,26 @@
           that.form.setFieldsValue({'mnemonic':''})
         }
       },
-      onlyUnitOnChange(e) {
+      onlyUnitOnChange(val) {
+        const unitVal = (val && val.target) ? val.target.value : (val || '')
         this.$refs.editableMeTable.getValues((error, values) => {
           let mArr = values
           for (let i = 0; i < mArr.length; i++) {
             let mInfo = mArr[i]
-            mInfo.commodityUnit = e.target.value
+            mInfo.commodityUnit = unitVal
           }
           this.meTable.dataSource = mArr
         })
+      },
+      addCustomSingleUnit() {
+        const val = (this.customUnitInput || '').trim()
+        if (!val) return
+        if (this.customSingleUnits.indexOf(val) === -1 && this.defaultSingleUnits.indexOf(val) === -1) {
+          this.customSingleUnits.push(val)
+        }
+        this.form.setFieldsValue({ unit: val })
+        this.onlyUnitOnChange(val)
+        this.customUnitInput = ''
       },
       manyUnitOnChange(value) {
         let unitArr = this.unitList

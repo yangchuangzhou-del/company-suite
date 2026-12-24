@@ -19,8 +19,6 @@
       <a-button v-if="financialType === '支出'" v-print="'#itemOutPrint'">打印</a-button>
       <a-button v-if="financialType === '收款'" v-print="'#moneyInPrint'">打印</a-button>
       <a-button v-if="financialType === '付款'" v-print="'#moneyOutPrint'">打印</a-button>
-      <!--反审核-->
-      <a-button v-if="checkFlag && isCanBackCheck && model.status==='1'" @click="handleBackCheck()">反审核</a-button>
     </template>
     <a-form :form="form">
       <!--收预付款-->
@@ -551,27 +549,6 @@
             let multiBillType = res.data.multiBillType
             let multiLevelApprovalFlag = res.data.multiLevelApprovalFlag
             this.checkFlag = getCheckFlag(multiBillType, multiLevelApprovalFlag, this.prefixNo)
-          }
-        })
-      },
-      handleBackCheck() {
-        let that = this
-        this.$confirm({
-          title: "确认操作",
-          content: "是否对该单据进行反审核?",
-          onOk: function () {
-            that.loading = true
-            postAction(that.url.batchSetStatusUrl, {status: '0', ids: that.model.id}).then((res) => {
-              if(res.code === 200){
-                that.$emit('ok')
-                that.loading = false
-                that.close()
-              } else {
-                that.$message.warning(res.data.message)
-                that.loading = false
-              }
-            }).finally(() => {
-            })
           }
         })
       },

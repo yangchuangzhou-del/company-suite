@@ -16,6 +16,8 @@ public class DepotHead {
 
     private Date createTime;
 
+    private Date updateTime;
+
     private Date operTime;
 
     private Long organId;
@@ -61,6 +63,22 @@ public class DepotHead {
     private BigDecimal lastDebt;
 
     private String status;
+
+    private String auditRemark;
+
+    private Integer execStatus;
+
+    private String purchaseChannel;
+
+    private String purchasePlatform;
+
+    private String externalOrderNo;
+
+    private String expressCompany;
+
+    private String trackingNo;
+
+    private String deliveryMethod;
 
     private String purchaseStatus;
 
@@ -120,6 +138,14 @@ public class DepotHead {
 
     public void setCreateTime(Date createTime) {
         this.createTime = createTime;
+    }
+
+    public Date getUpdateTime() {
+        return updateTime;
+    }
+
+    public void setUpdateTime(Date updateTime) {
+        this.updateTime = updateTime;
     }
 
     public Date getOperTime() {
@@ -306,6 +332,62 @@ public class DepotHead {
         this.status = status == null ? null : status.trim();
     }
 
+    public Integer getExecStatus() {
+        return execStatus;
+    }
+
+    public void setExecStatus(Integer execStatus) {
+        this.execStatus = execStatus;
+    }
+
+    public String getPurchaseChannel() {
+        return purchaseChannel;
+    }
+
+    public void setPurchaseChannel(String purchaseChannel) {
+        this.purchaseChannel = purchaseChannel == null ? null : purchaseChannel.trim();
+    }
+
+    public String getPurchasePlatform() {
+        return purchasePlatform;
+    }
+
+    public void setPurchasePlatform(String purchasePlatform) {
+        this.purchasePlatform = purchasePlatform == null ? null : purchasePlatform.trim();
+    }
+
+    public String getExternalOrderNo() {
+        return externalOrderNo;
+    }
+
+    public void setExternalOrderNo(String externalOrderNo) {
+        this.externalOrderNo = externalOrderNo == null ? null : externalOrderNo.trim();
+    }
+
+    public String getExpressCompany() {
+        return expressCompany;
+    }
+
+    public void setExpressCompany(String expressCompany) {
+        this.expressCompany = expressCompany == null ? null : expressCompany.trim();
+    }
+
+    public String getTrackingNo() {
+        return trackingNo;
+    }
+
+    public void setTrackingNo(String trackingNo) {
+        this.trackingNo = trackingNo == null ? null : trackingNo.trim();
+    }
+
+    public String getDeliveryMethod() {
+        return deliveryMethod;
+    }
+
+    public void setDeliveryMethod(String deliveryMethod) {
+        this.deliveryMethod = deliveryMethod == null ? null : deliveryMethod.trim();
+    }
+
     public String getPurchaseStatus() {
         return purchaseStatus;
     }
@@ -348,6 +430,14 @@ public class DepotHead {
 
     public String getDeleteFlag() {
         return deleteFlag;
+    }
+
+    public String getAuditRemark() {
+        return auditRemark;
+    }
+
+    public void setAuditRemark(String auditRemark) {
+        this.auditRemark = auditRemark == null ? null : auditRemark.trim();
     }
 
     public void setDeleteFlag(String deleteFlag) {

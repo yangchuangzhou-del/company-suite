@@ -8,25 +8,35 @@
           <!-- 搜索区域 -->
           <a-form layout="inline" @keyup.enter.native="searchQuery">
             <a-row :gutter="24">
-              <a-col :md="6" :sm="24">
+              <a-col :md="5" :sm="24">
+                <a-form-item label="类型" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                  <a-select v-model="queryParam.materialType" placeholder="请选择类型" @change="searchQuery">
+                    <a-select-option value="PRODUCT">成品</a-select-option>
+                    <a-select-option value="MATERIAL">原材料</a-select-option>
+                    <a-select-option value="SEMI">半成品</a-select-option>
+                    <a-select-option value="ALL">全部</a-select-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+              <a-col :md="5" :sm="24">
                 <a-form-item label="类别" :labelCol="labelCol" :wrapperCol="wrapperCol">
                   <a-tree-select style="width:100%" :dropdownStyle="{maxHeight:'200px',overflow:'auto'}" allow-clear
                    :treeData="categoryTree" v-model="queryParam.categoryId" placeholder="请选择类别">
                   </a-tree-select>
                 </a-form-item>
               </a-col>
-              <a-col :md="6" :sm="24">
+              <a-col :md="5" :sm="24">
                 <a-form-item label="关键词" :labelCol="labelCol" :wrapperCol="wrapperCol">
                   <a-input placeholder="请输入条码、名称、助记码等查询" v-model="queryParam.materialParam"></a-input>
                 </a-form-item>
               </a-col>
-              <a-col :md="6" :sm="24">
+              <a-col :md="4" :sm="24">
                 <a-form-item label="规格" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-input placeholder="请输入规格查询" v-model="queryParam.standard"></a-input>
+                  <a-input placeholder="请输入规格" v-model="queryParam.standard"></a-input>
                 </a-form-item>
               </a-col>
               <span style="float: left;overflow: hidden;" class="table-page-search-submitButtons">
-                <a-col :md="6" :sm="24">
+                <a-col :md="5" :sm="24">
                   <a-button type="primary" @click="searchQuery">查询</a-button>
                   <a-button style="margin-left: 8px" @click="searchReset">重置</a-button>
                   <a @click="handleToggleSearch" style="margin-left: 8px">
@@ -208,6 +218,11 @@
               <a-tag v-if="enabled" color="green">启用</a-tag>
               <a-tag v-if="!enabled" color="orange">禁用</a-tag>
             </template>
+            <template slot="customRenderMaterialType" slot-scope="text">
+              <a-tag v-if="text === 'MATERIAL'" color="blue">原材料</a-tag>
+              <a-tag v-else-if="text === 'SEMI'" color="purple">半成品</a-tag>
+              <a-tag v-else color="green">成品</a-tag>
+            </template>
           </a-table>
         </div>
         <!-- table区域-end -->
@@ -260,6 +275,7 @@
         },
         // 查询条件
         queryParam: {
+          materialType: 'PRODUCT',
           categoryId: undefined,
           materialParam:'',
           standard:'',
@@ -288,7 +304,7 @@
         // 实际列
         columns:[],
         // 默认索引
-        defDataIndex:['action','mBarCode','name','standard','model','color','categoryName','unit', 'stock',
+        defDataIndex:['action','mBarCode','materialType','name','standard','model','color','categoryName','unit', 'stock',
           'purchaseDecimal','commodityDecimal','wholesaleDecimal','lowDecimal','enabled'],
         // 默认列
         defColumns: [
@@ -301,6 +317,7 @@
           },
           {title: '图片', dataIndex: 'pic', width: 60, scopedSlots: { customRender: 'customPic' }},
           {title: '条码', dataIndex: 'mBarCode', width: 120},
+          {title: '类型', dataIndex: 'materialType', width: 80, align: 'center', scopedSlots: { customRender: 'customRenderMaterialType' }},
           {title: '名称', dataIndex: 'name', width: 160, scopedSlots: { customRender: 'customName' }},
           {title: '规格', dataIndex: 'standard', width: 120},
           {title: '型号', dataIndex: 'model', width: 120},

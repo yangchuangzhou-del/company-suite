@@ -285,7 +285,7 @@ public class DepotItemController {
                     }
                 }
                 BigDecimal finishNumber = BigDecimal.ZERO;
-                if(BusinessConstants.BILLS_STATUS_SKIPING.equals(depotHead.getStatus())) {
+                if(BusinessConstants.EXEC_STATUS_PARTIAL.equals(depotHead.getExecStatus())) {
                     //只统计部分完成的场景
                     finishNumber = depotItemService.getFinishNumber(diEx.getMaterialExtendId(), diEx.getId(), depotHead.getNumber(), linkType, depotHead.getSubType());
                     if (unitInfo!=null) {

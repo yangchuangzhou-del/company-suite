@@ -654,6 +654,22 @@ public class DepotItemService {
                 if (StringUtil.isExist(rowObj.get("remark"))) {
                     depotItem.setRemark(rowObj.getString("remark"));
                 }
+                //销售订单新增/修改时校验可用库存是否充足（库存不足禁止下单）
+                if(BusinessConstants.SUB_TYPE_SALES_ORDER.equals(depotHead.getSubType())) {
+                    String stockMsg = material.getName() + "-" + barCode;
+                    BigDecimal stock = getCurrentStockByParam(null, depotItem.getMaterialId());
+                    if(StringUtil.isNotEmpty(depotItem.getSku())) {
+                        stock = getSkuStockByParam(null, depotItem.getMaterialExtendId(), null, null);
+                    }
+                    if(stock == null) {
+                        stock = BigDecimal.ZERO;
+                    }
+                    BigDecimal thisRealNumber = depotItem.getBasicNumber() == null ? BigDecimal.ZERO : depotItem.getBasicNumber();
+                    if(!systemConfigService.getMinusStockFlag() && stock.compareTo(thisRealNumber) < 0) {
+                        throw new BusinessRunTimeException(ExceptionConstants.MATERIAL_STOCK_NOT_ENOUGH_CODE,
+                                String.format(ExceptionConstants.MATERIAL_STOCK_NOT_ENOUGH_MSG, stockMsg));
+                    }
+                }
                 //出库时判断库存是否充足
                 if(BusinessConstants.DEPOTHEAD_TYPE_OUT.equals(depotHead.getType())){
                     String stockMsg = material.getName() + "-" + barCode;
@@ -718,9 +734,8 @@ public class DepotItemService {
                 //更新商品的价格
                 updateMaterialExtendPrice(depotItem.getMaterialExtendId(), depotHead.getSubType(), depotHead.getBillType(), depotItem.getUnitPrice());
             }
-            //如果关联单据号非空则更新订单的状态,单据类型：采购入库单、销售出库单、盘点复盘单、其它入库单、其它出库单
-            if(BusinessConstants.SUB_TYPE_PURCHASE.equals(depotHead.getSubType())
-                    || BusinessConstants.SUB_TYPE_SALES.equals(depotHead.getSubType())
+            //如果关联单据号非空则更新订单的状态,单据类型：销售出库单、盘点复盘单、其它入库单、其它出库单（采购入库仅在审核入库时由 DepotHeadService 推进采购订单 exec_status）
+            if(BusinessConstants.SUB_TYPE_SALES.equals(depotHead.getSubType())
                     || BusinessConstants.SUB_TYPE_REPLAY.equals(depotHead.getSubType())
                     || BusinessConstants.SUB_TYPE_OTHER.equals(depotHead.getSubType())) {
                 if(StringUtil.isNotEmpty(depotHead.getLinkNumber())) {
@@ -804,14 +819,20 @@ public class DepotItemService {
     }
 
     /**
-     * 更新单据状态
+     * 更新上游单据的下游执行状态 exec_status（单一职责，不再覆写审核状态 status）
      * @param linkStr
      * @param billStatus
      */
     @Transactional(value = "transactionManager", rollbackFor = Exception.class)
     public void changeBillStatus(String linkStr, String billStatus) {
+        Integer execStatus = BusinessConstants.EXEC_STATUS_NONE;
+        if (BusinessConstants.BILLS_STATUS_SKIPED.equals(billStatus)) {
+            execStatus = BusinessConstants.EXEC_STATUS_DONE;
+        } else if (BusinessConstants.BILLS_STATUS_SKIPING.equals(billStatus)) {
+            execStatus = BusinessConstants.EXEC_STATUS_PARTIAL;
+        }
         DepotHead depotHeadOrders = new DepotHead();
-        depotHeadOrders.setStatus(billStatus);
+        depotHeadOrders.setExecStatus(execStatus);
         DepotHeadExample example = new DepotHeadExample();
         List<String> linkNoList = StringUtil.strToStringList(linkStr);
         example.createCriteria().andNumberIn(linkNoList);

@@ -9,8 +9,8 @@
           <a-form layout="inline" @keyup.enter.native="searchQuery">
             <a-row :gutter="24">
               <a-col :md="6" :sm="24">
-                <a-form-item label="单据编号" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-input placeholder="请输入单据编号" v-model="queryParam.number"></a-input>
+                <a-form-item label="出库单号" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                  <a-input placeholder="请输入出库单号" v-model="queryParam.number"></a-input>
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
@@ -111,6 +111,7 @@
                       <a-select-option value="0">未审核</a-select-option>
                       <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
                       <a-select-option value="1">已审核</a-select-option>
+                      <a-select-option value="4">审核不通过</a-select-option>
                       <a-select-option value="3">部分出库</a-select-option>
                       <a-select-option value="2">完成出库</a-select-option>
                     </a-select>
@@ -137,16 +138,6 @@
         <!-- 操作按钮区域 -->
         <div class="table-operator"  style="margin-top: 5px">
           <a-button v-if="btnEnableList.indexOf(1)>-1" @click="myHandleAdd" type="primary" icon="plus">新增</a-button>
-          <a-button v-if="btnEnableList.indexOf(1)>-1" icon="delete" @click="batchDel">删除</a-button>
-          <a-button v-if="checkFlag && btnEnableList.indexOf(2)>-1" icon="check" @click="batchSetStatus(1)">审核</a-button>
-          <a-button v-if="checkFlag && btnEnableList.indexOf(7)>-1" icon="stop" @click="batchSetStatus(0)">反审核</a-button>
-          <a-button v-if="quickBtn.saleBack.indexOf(1)>-1 && btnEnableList.indexOf(1)>-1" icon="share-alt" @click="transferBill('转销售退货', quickBtn.saleBack)">转销售退货</a-button>
-          <a-tooltip title="可将状态是部分出库的单据强制完成">
-            <a-button v-if="inOutManageFlag && btnEnableList.indexOf(1)>-1" icon="issues-close" @click="batchForceClose">强制结单</a-button>
-          </a-tooltip>
-          <a-tooltip title="可对最终欠款的值进行修正">
-            <a-button v-if="btnEnableList.indexOf(1)>-1" icon="fund" @click="batchSetLastDebt">修正欠款</a-button>
-          </a-tooltip>
           <a-button v-if="isShowExcel && btnEnableList.indexOf(3)>-1" icon="download" @click="handleExport">导出</a-button>
           <a-popover trigger="click" placement="right">
             <template slot="content">
@@ -171,9 +162,7 @@
             </template>
             <a-button icon="setting">列设置</a-button>
           </a-popover>
-          <a-tooltip placement="left" title="销售出库单可以由销售订单转过来，也可以单独创建。
-          销售出库单据中的仓库列表只显示当前用户有权限的仓库。销售出库单可以使用多账户收款。
-          勾选单据之后可以进行批量操作（删除、审核、反审核）" slot="action">
+          <a-tooltip placement="left" title="销售出库单审核后自动扣减库存；已审核的销售出库单可在操作列直接发起退货。" slot="action">
             <a-icon v-if="btnEnableList.indexOf(1)>-1" type="question-circle" style="font-size:20px;float:right;" />
           </a-tooltip>
         </div>
@@ -190,20 +179,31 @@
             :pagination="ipagination"
             :scroll="scroll"
             :loading="loading"
-            :rowSelection="{selectedRowKeys: selectedRowKeys, onChange: onSelectChange}"
-            :expandedRowKeys="expandedRowKeys"
-            @expand="onExpand"
             @change="handleTableChange">
             <span slot="action" slot-scope="text, record">
               <a @click="myHandleDetail(record, '销售出库', prefixNo)">查看</a>
-              <a-divider v-if="btnEnableList.indexOf(1)>-1" type="vertical" />
-              <a v-if="btnEnableList.indexOf(1)>-1" @click="myHandleEdit(record)">编辑</a>
-              <a-divider v-if="btnEnableList.indexOf(1)>-1" type="vertical" />
-              <a v-if="btnEnableList.indexOf(1)>-1" @click="myHandleCopyAdd(record)">复制</a>
-              <a-divider v-if="btnEnableList.indexOf(1)>-1" type="vertical" />
-              <a-popconfirm v-if="btnEnableList.indexOf(1)>-1" title="确定删除吗?" @confirm="() => myHandleDelete(record)">
-                <a>删除</a>
-              </a-popconfirm>
+              <template v-if="(record.status === '0' || record.status === '4') && checkFlag && btnEnableList.indexOf(2)>-1">
+                <a-divider type="vertical" />
+                <a @click="handleRowAudit(record)">审核</a>
+              </template>
+              <template v-else-if="record.status === '1' && btnEnableList.indexOf(1)>-1">
+                <a-divider type="vertical" />
+                <a @click="handleRowReturn(record)">退货</a>
+              </template>
+              <template v-if="record.status === '0' && btnEnableList.indexOf(1)>-1">
+                <a-divider type="vertical" />
+                <a @click="myHandleEdit(record)">编辑</a>
+              </template>
+              <template v-if="btnEnableList.indexOf(1)>-1">
+                <a-divider type="vertical" />
+                <a @click="myHandleCopyAdd(record)">复制</a>
+              </template>
+              <template v-if="record.status === '0' && btnEnableList.indexOf(1)>-1">
+                <a-divider type="vertical" />
+                <a-popconfirm title="确定失效该单据吗?" @confirm="() => myHandleDelete(record)">
+                  <a style="color:#ff4d4f;">失效</a>
+                </a-popconfirm>
+              </template>
             </span>
             <template slot="customRenderDebt" slot-scope="value, record">
               <a-tooltip title="有收款单">
@@ -214,24 +214,16 @@
               </a-tooltip>
               <span v-if="value===0">{{value}}</span>
             </template>
-            <template slot="customRenderStatus" slot-scope="status">
+            <template slot="customRenderStatus" slot-scope="status, record">
               <a-tag v-if="status == '0'" color="red">未审核</a-tag>
               <a-tag v-if="status == '1'" color="green">已审核</a-tag>
+              <a-tooltip v-if="status == '4'" :title="record.auditRemark || '审核不通过'">
+                <a-tag color="volcano">审核不通过</a-tag>
+              </a-tooltip>
               <a-tag v-if="status == '2'" color="cyan">完成出库</a-tag>
               <a-tag v-if="status == '3'" color="blue">部分出库</a-tag>
               <a-tag v-if="status == '9'" color="orange">审核中</a-tag>
             </template>
-            <a-table
-              bordered
-              size="small"
-              slot="expandedRowRender"
-              slot-scope="record"
-              :loading="record.loading"
-              :columns="detailColumns"
-              :dataSource="record.childrens"
-              :row-key="record => record.id"
-              :pagination="false">
-            </a-table>
           </a-table>
         </div>
         <!-- table区域-end -->
@@ -251,6 +243,7 @@
   import BillExcelIframe from '@/components/tools/BillExcelIframe'
   import { JeecgListMixin } from '@/mixins/JeecgListMixin'
   import { BillListMixin } from './mixins/BillListMixin'
+  import { getAction, postAction } from '@/api/manage'
   import JEllipsis from '@/components/jeecg/JEllipsis'
   import JDate from '@/components/jeecg/JDate'
   export default {
@@ -306,11 +299,11 @@
           {
             title: '操作',
             dataIndex: 'action',
-            align:"center", width: 180,
+            align:"center", width: 220,
             scopedSlots: { customRender: 'action' },
           },
           { title: '客户', dataIndex: 'organName',width:120, ellipsis:true},
-          { title: '单据编号', dataIndex: 'number',width:160,
+          { title: '出库单号', dataIndex: 'number',width:160,
             customRender:function (text,record,index) {
               text = record.linkNumber?text+"[订]":text
               text = record.hasBackFlag?text+"[退]":text
@@ -358,8 +351,6 @@
           list: "/depotHead/list",
           delete: "/depotHead/delete",
           deleteBatch: "/depotHead/deleteBatch",
-          forceCloseBatch: "/depotHead/forceCloseBatch",
-          batchSetLastDebtUrl: "/depotHead/batchSetLastDebt",
           batchSetStatusUrl: "/depotHead/batchSetStatus"
         }
       }
@@ -377,6 +368,43 @@
       this.getDepotByCurrentUser()
     },
     methods: {
+      handleRowAudit(record) {
+        if (!record || !record.id) return
+        this.$auditDecision({
+          title: `销售出库审核 — ${record.number || ''}`,
+          passHint: '审核通过后将自动扣减对应仓库库存。',
+          onConfirm: ({ status, auditRemark }) => postAction(this.url.batchSetStatusUrl, { status, ids: String(record.id), auditRemark }),
+          onSuccess: ({ status }) => {
+            this.$message.success(status === '4' ? '已标记为审核不通过' : '审核成功，库存已扣减')
+            this.loadData()
+          }
+        })
+      },
+      handleRowReturn(record) {
+        if (!record || !record.id) return
+        getAction('/depotItem/getDetailList', { headerId: record.id, mpList: '', linkType: 'basic' }).then((res) => {
+          if (res && res.code === 200) {
+            const transferParam = {
+              list: res.data.rows,
+              number: record.number,
+              organId: record.organId,
+              discount: record.discount || 0,
+              deposit: 0,
+              remark: record.remark,
+              accountId: record.accountId,
+              salesMan: record.salesMan
+            }
+            this.$refs.transferModalForm.action = 'add'
+            this.$refs.transferModalForm.transferParam = transferParam
+            this.$refs.transferModalForm.defaultDepotId = this.defaultDepotId
+            this.$refs.transferModalForm.materialPriceTaxFlag = this.materialPriceTaxFlag
+            this.$refs.transferModalForm.add()
+            this.$refs.transferModalForm.title = '转销售退货'
+          } else {
+            this.$message.warning((res && res.data && res.data.message) || '获取出库明细失败')
+          }
+        })
+      }
     }
   }
 </script>
