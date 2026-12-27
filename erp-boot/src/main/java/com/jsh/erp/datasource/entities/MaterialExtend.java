@@ -14,6 +14,8 @@ public class MaterialExtend {
 
     private String sku;
 
+    private String skuImg;
+
     private BigDecimal purchaseDecimal;
 
     private BigDecimal commodityDecimal;
@@ -74,6 +76,14 @@ public class MaterialExtend {
 
     public void setSku(String sku) {
         this.sku = sku == null ? null : sku.trim();
+    }
+
+    public String getSkuImg() {
+        return skuImg;
+    }
+
+    public void setSkuImg(String skuImg) {
+        this.skuImg = skuImg == null ? null : skuImg.trim();
     }
 
     public BigDecimal getPurchaseDecimal() {

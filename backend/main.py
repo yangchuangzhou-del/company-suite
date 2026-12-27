@@ -88,6 +88,28 @@ from backend.erp_bom import (
     update_production_plan_status,
     upsert_supplier_quote,
 )
+from backend.erp_v2_domain import (
+    complete_outsource_order,
+    create_outsource_order,
+    create_partial_receive_batch,
+    create_quality_inspection,
+    ensure_v2_domain_schema_and_menu,
+    get_material_live_stock_breakdown,
+    get_outsource_order_detail,
+    get_warehouse_stock_matrix,
+    record_multi_shelf_putaway,
+    get_purchase_order_receiving_summary,
+    get_purchase_orders_progress_batch,
+    invalidate_outsource_order,
+    invalidate_quality_inspection,
+    issue_outsource_materials,
+    judge_quality_inspection,
+    list_outsource_orders,
+    list_pending_receive_purchase_orders,
+    list_quality_inspections,
+    return_outsource_materials,
+    update_material_shelf_position,
+)
 from backend.plugin_manager import (
     get_enabled_plugins,
     is_ae_plugin_active,
@@ -491,6 +513,7 @@ class ApplyOptimalRequest(BaseModel):
 
 
 _BOM_SCHEMA_INITIALIZED = False
+_V2_SCHEMA_INITIALIZED = False
 
 
 def _ensure_bom_ready():
@@ -500,10 +523,21 @@ def _ensure_bom_ready():
         _BOM_SCHEMA_INITIALIZED = True
 
 
+def _ensure_v2_ready():
+    global _V2_SCHEMA_INITIALIZED
+    if not _V2_SCHEMA_INITIALIZED:
+        ensure_v2_domain_schema_and_menu()
+        _V2_SCHEMA_INITIALIZED = True
+
+
 @app.on_event("startup")
 def _startup_init_erp_bom():
     try:
         _ensure_bom_ready()
+    except Exception:
+        pass
+    try:
+        _ensure_v2_ready()
     except Exception:
         pass
 
@@ -910,32 +944,6 @@ def api_erp_bom_master_materials(q: str = "", request: FastApiRequest = None):
     return {"items": list_master_materials(tenant_id=tenant_id, q=q)}
 
 
-@app.post("/api/erp-bom/purchase-order/export-pdf")
-def api_erp_bom_export_po_pdf(payload: dict, request: FastApiRequest):
-    from urllib.parse import quote
-    from backend.po_pdf import export_purchase_orders_bundle
-
-    orders = payload.get("orders") if isinstance(payload, dict) else None
-    if not isinstance(orders, list) or not orders:
-        raise HTTPException(status_code=400, detail="请提供至少一条待导出的采购订单数据")
-    try:
-        content, media_type, filename = export_purchase_orders_bundle(orders)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"生成 PDF 失败: {e}")
-
-    encoded_name = quote(filename)
-    return Response(
-        content=content,
-        media_type=media_type,
-        headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}",
-            "X-Export-Filename": encoded_name,
-        },
-    )
-
-
 @app.delete("/api/erp-bom/master-materials/quotes/{quote_id}")
 def api_erp_bom_delete_quote(quote_id: int, request: FastApiRequest):
     _ensure_bom_ready()
@@ -1202,6 +1210,662 @@ def api_erp_bom_push_erp(bom_id: int, req: ErpBomPushCostRequest, request: FastA
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# ==================== V2 领域服务：分批收货 / 质检单(IQC/FQC) / 委外加工单 ====================
+def _get_erp_actor(request: FastApiRequest):
+    user_ctx = getattr(request.state, "user", None) or {}
+    tenant_id = _get_tenant_id(request)
+    user_id = int(user_ctx.get("userId") or tenant_id or 63)
+    username = str(user_ctx.get("username") or user_ctx.get("loginName") or "admin")
+    return tenant_id, user_id, username
+
+
+@app.get("/api/erp-v2/purchase-orders/pending-receive")
+def api_v2_po_pending_receive_list(request: FastApiRequest, q: str = ""):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return {"items": list_pending_receive_purchase_orders(tenant_id=tenant_id, q=q)}
+
+
+@app.post("/api/erp-v2/purchase-orders/progress-batch")
+async def api_v2_po_progress_batch(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    body = await request.json()
+    po_nos = body.get("po_nos") if isinstance(body, dict) else []
+    return {"progress": get_purchase_orders_progress_batch(tenant_id=tenant_id, po_nos=po_nos or [])}
+
+
+@app.get("/api/erp-v2/purchase-orders/{po_no}/receiving")
+def api_v2_po_receiving_summary(po_no: str, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    try:
+        return get_purchase_order_receiving_summary(tenant_id=tenant_id, po_no=po_no)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/erp-v2/purchase-orders/{po_no}/partial-receive")
+async def api_v2_po_partial_receive(po_no: str, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return create_partial_receive_batch(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            username=username,
+            po_no=po_no,
+            payload=body if isinstance(body, dict) else {},
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/erp-v2/quality-inspections")
+def api_v2_qc_list(
+    request: FastApiRequest,
+    qc_type: str = "",
+    status: str = "",
+    q: str = "",
+):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    st_val = int(status) if str(status).strip().isdigit() else None
+    return {"items": list_quality_inspections(tenant_id=tenant_id, qc_type=qc_type, status=st_val, q=q)}
+
+
+@app.post("/api/erp-v2/quality-inspections")
+async def api_v2_qc_create(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return create_quality_inspection(
+            tenant_id=tenant_id,
+            username=username,
+            payload=body if isinstance(body, dict) else {},
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/erp-v2/quality-inspections/{qc_id}/judge")
+async def api_v2_qc_judge(qc_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return judge_quality_inspection(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            username=username,
+            qc_id=qc_id,
+            payload=body if isinstance(body, dict) else {},
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/erp-v2/quality-inspections/{qc_id}")
+def api_v2_qc_invalidate(qc_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    try:
+        return invalidate_quality_inspection(tenant_id=tenant_id, username=username, qc_id=qc_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/erp-v2/outsource-orders")
+def api_v2_outsource_list(request: FastApiRequest, status: str = "", q: str = ""):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return {"items": list_outsource_orders(tenant_id=tenant_id, status=status, q=q)}
+
+
+@app.get("/api/erp-v2/outsource-orders/{wo_id}")
+def api_v2_outsource_detail(wo_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    try:
+        return get_outsource_order_detail(tenant_id=tenant_id, wo_id=wo_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/erp-v2/outsource-orders")
+async def api_v2_outsource_create(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return create_outsource_order(
+            tenant_id=tenant_id,
+            username=username,
+            payload=body if isinstance(body, dict) else {},
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/erp-v2/outsource-orders/{wo_id}/issue")
+def api_v2_outsource_issue(wo_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    try:
+        return issue_outsource_materials(tenant_id=tenant_id, user_id=user_id, username=username, wo_id=wo_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/erp-v2/outsource-orders/{wo_id}/complete")
+async def api_v2_outsource_complete(wo_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return complete_outsource_order(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            username=username,
+            wo_id=wo_id,
+            payload=body if isinstance(body, dict) else {},
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/erp-v2/outsource-orders/{wo_id}/return-materials")
+async def api_v2_outsource_return(wo_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return return_outsource_materials(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            username=username,
+            wo_id=wo_id,
+            payload=body if isinstance(body, dict) else {},
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/erp-v2/outsource-orders/{wo_id}")
+def api_v2_outsource_invalidate(wo_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    try:
+        return invalidate_outsource_order(tenant_id=tenant_id, username=username, wo_id=wo_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.put("/api/erp-v2/materials/{material_id}/position")
+async def api_v2_update_material_position(material_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    body = await request.json()
+    pos = str((body or {}).get("shelf_position") or (body or {}).get("position") or "")
+    dep_raw = (body or {}).get("depot_id")
+    dep_id = int(dep_raw) if dep_raw and str(dep_raw).isdigit() else None
+    try:
+        return update_material_shelf_position(tenant_id=tenant_id, material_id=material_id, position=pos, depot_id=dep_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ==================== 仓库货架/仓位管理 API ====================
+from backend.erp_v2_domain import (
+    list_depot_locations,
+    get_depot_location_materials,
+    create_depot_location,
+    batch_generate_depot_locations,
+    update_depot_location,
+    invalidate_depot_location,
+    search_warehouse_materials,
+    preview_bom_for_assemble,
+)
+
+
+@app.get("/api/erp-v2/depot-locations")
+def api_v2_depot_locations_list(
+    request: FastApiRequest,
+    depot_id: Optional[int] = None,
+    zone: str = "",
+    enabled: str = "",
+    q: str = "",
+):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return {"items": list_depot_locations(tenant_id=tenant_id, depot_id=depot_id, zone=zone, enabled=enabled, q=q)}
+
+
+@app.get("/api/erp-v2/depot-locations/{loc_id}/materials")
+def api_v2_depot_location_materials(loc_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    try:
+        return get_depot_location_materials(tenant_id=tenant_id, loc_id=loc_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/erp-v2/depot-locations")
+async def api_v2_depot_location_create(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return create_depot_location(tenant_id=tenant_id, username=username, payload=body if isinstance(body, dict) else {})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/erp-v2/depot-locations/batch-generate")
+async def api_v2_depot_location_batch_gen(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return batch_generate_depot_locations(tenant_id=tenant_id, username=username, payload=body if isinstance(body, dict) else {})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.put("/api/erp-v2/depot-locations/{loc_id}")
+async def api_v2_depot_location_update(loc_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return update_depot_location(tenant_id=tenant_id, username=username, loc_id=loc_id, payload=body if isinstance(body, dict) else {})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/erp-v2/depot-locations/{loc_id}")
+def api_v2_depot_location_delete(loc_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    try:
+        return invalidate_depot_location(tenant_id=tenant_id, username=username, loc_id=loc_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/erp-v2/warehouse/materials")
+def api_v2_warehouse_materials(
+    request: FastApiRequest,
+    depot_id: Optional[int] = None,
+    q: str = "",
+    material_type: str = "ALL",
+    limit: int = 60,
+    expand_sku: bool = False,
+):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return {
+        "items": search_warehouse_materials(
+            tenant_id=tenant_id,
+            depot_id=depot_id,
+            q=q,
+            material_type=material_type,
+            limit=limit,
+            expand_sku=expand_sku,
+        )
+    }
+
+
+@app.post("/api/erp-v2/materials/shelf-putaway")
+async def api_v2_material_shelf_putaway(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    body = await request.json()
+    depot_id = int(body.get("depot_id") or 0)
+    allocations = body.get("allocations") or []
+    return record_multi_shelf_putaway(
+        tenant_id=tenant_id, username=username, depot_id=depot_id, allocations=allocations
+    )
+
+
+@app.get("/api/erp-v2/materials/{material_id}/stock-breakdown")
+def api_v2_material_stock_breakdown(material_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return get_material_live_stock_breakdown(tenant_id=tenant_id, material_id=material_id)
+
+
+@app.get("/api/erp-v2/warehouse/stock-matrix")
+def api_v2_warehouse_stock_matrix(
+    request: FastApiRequest,
+    material_ids: str = "",
+    bar_codes: str = "",
+):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    mids = [int(x.strip()) for x in (material_ids or "").split(",") if x.strip().isdigit()]
+    bcs = [x.strip() for x in (bar_codes or "").split(",") if x.strip()]
+    return get_warehouse_stock_matrix(tenant_id=tenant_id, material_ids=mids, bar_codes=bcs)
+
+
+@app.get("/api/erp-v2/warehouse/bom-assemble-preview")
+def api_v2_warehouse_bom_assemble_preview(
+    request: FastApiRequest,
+    bom_id: int,
+    qty: float = 1.0,
+    raw_depot_id: Optional[int] = None,
+):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    try:
+        return preview_bom_for_assemble(
+            tenant_id=tenant_id, bom_id=bom_id, qty=qty, raw_depot_id=raw_depot_id
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ==================== 方案 B：V2 独立订单域 API（请购单 / 采购订单 / 销售订单彻底切离 jsh_depot_head） ====================
+import json as _v2_json
+from backend.erp_v2_orders import (
+    _parse_ids as _v2_parse_ids,
+    _fail as _v2_fail,
+    v2_list_purchase_applies,
+    v2_get_purchase_apply_items,
+    v2_save_purchase_apply,
+    v2_audit_purchase_applies,
+    v2_delete_purchase_applies,
+    v2_force_close_purchase_applies,
+    v2_list_purchase_orders,
+    v2_get_purchase_order_items,
+    v2_save_purchase_order,
+    v2_audit_purchase_orders,
+    v2_update_purchase_order_exec,
+    v2_delete_purchase_orders,
+    v2_force_close_purchase_orders,
+    v2_list_sale_orders,
+    v2_get_sale_order_items,
+    v2_save_sale_order,
+    v2_audit_sale_orders,
+    v2_delete_sale_orders,
+    v2_force_close_sale_orders,
+    v2_find_order_by_number,
+    v2_get_downstream_bills,
+)
+
+
+def _v2_parse_info_rows(body: dict):
+    info_raw = (body or {}).get("info")
+    rows_raw = (body or {}).get("rows")
+    info = _v2_json.loads(info_raw) if isinstance(info_raw, str) else (info_raw or {})
+    rows = _v2_json.loads(rows_raw) if isinstance(rows_raw, str) else (rows_raw or [])
+    return info, rows
+
+
+# --- 1) 请购单 V2 ---
+@app.get("/api/erp-v2/orders/purchase-apply/list")
+def api_v2_pa_list(request: FastApiRequest, currentPage: int = 1, pageSize: int = 10, search: str = ""):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return v2_list_purchase_applies(tenant_id, currentPage, pageSize, search)
+
+
+@app.get("/api/erp-v2/orders/purchase-apply/items")
+def api_v2_pa_items(request: FastApiRequest, headerId: int = 0, isReadOnly: str = "0"):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return v2_get_purchase_apply_items(tenant_id, headerId, isReadOnly)
+
+
+@app.post("/api/erp-v2/orders/purchase-apply/add")
+async def api_v2_pa_add(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    try:
+        info, rows = _v2_parse_info_rows(await request.json())
+        return v2_save_purchase_apply(tenant_id, user_id, username, info, rows, is_edit=False)
+    except ValueError as e:
+        return _v2_fail(str(e))
+
+
+@app.put("/api/erp-v2/orders/purchase-apply/edit")
+async def api_v2_pa_edit(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    try:
+        info, rows = _v2_parse_info_rows(await request.json())
+        return v2_save_purchase_apply(tenant_id, user_id, username, info, rows, is_edit=True)
+    except ValueError as e:
+        return _v2_fail(str(e))
+
+
+@app.post("/api/erp-v2/orders/purchase-apply/audit")
+async def api_v2_pa_audit(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    body = await request.json()
+    ids = _v2_parse_ids((body or {}).get("ids"))
+    return v2_audit_purchase_applies(tenant_id, user_id, username, ids, str((body or {}).get("status") or "1"), str((body or {}).get("auditRemark") or ""))
+
+
+@app.delete("/api/erp-v2/orders/purchase-apply/delete")
+def api_v2_pa_delete(request: FastApiRequest, id: int = 0):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    return v2_delete_purchase_applies(tenant_id, username, [id] if id else [])
+
+
+@app.delete("/api/erp-v2/orders/purchase-apply/deleteBatch")
+def api_v2_pa_delete_batch(request: FastApiRequest, ids: str = ""):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    return v2_delete_purchase_applies(tenant_id, username, _v2_parse_ids(ids))
+
+
+@app.post("/api/erp-v2/orders/purchase-apply/forceCloseBatch")
+async def api_v2_pa_force_close(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    body = await request.json()
+    return v2_force_close_purchase_applies(tenant_id, username, _v2_parse_ids((body or {}).get("ids")))
+
+
+# --- 2) 采购订单 V2 ---
+@app.get("/api/erp-v2/orders/purchase-order/list")
+def api_v2_po_list(request: FastApiRequest, currentPage: int = 1, pageSize: int = 10, search: str = ""):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return v2_list_purchase_orders(tenant_id, currentPage, pageSize, search)
+
+
+@app.get("/api/erp-v2/orders/purchase-order/items")
+def api_v2_po_items(request: FastApiRequest, headerId: int = 0, isReadOnly: str = "0"):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return v2_get_purchase_order_items(tenant_id, headerId, isReadOnly)
+
+
+@app.post("/api/erp-v2/orders/purchase-order/add")
+async def api_v2_po_add(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    try:
+        info, rows = _v2_parse_info_rows(await request.json())
+        return v2_save_purchase_order(tenant_id, user_id, username, info, rows, is_edit=False)
+    except ValueError as e:
+        return _v2_fail(str(e))
+
+
+@app.put("/api/erp-v2/orders/purchase-order/edit")
+async def api_v2_po_edit(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    try:
+        info, rows = _v2_parse_info_rows(await request.json())
+        return v2_save_purchase_order(tenant_id, user_id, username, info, rows, is_edit=True)
+    except ValueError as e:
+        return _v2_fail(str(e))
+
+
+@app.post("/api/erp-v2/orders/purchase-order/audit")
+async def api_v2_po_audit(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    body = await request.json()
+    ids = _v2_parse_ids((body or {}).get("ids"))
+    return v2_audit_purchase_orders(tenant_id, username, ids, str((body or {}).get("status") or "1"), str((body or {}).get("auditRemark") or ""))
+
+
+@app.post("/api/erp-v2/orders/purchase-order/exec")
+async def api_v2_po_exec(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    body = await request.json()
+    pid = (body or {}).get("id")
+    org = (body or {}).get("organId")
+    org_id = int(org) if org and str(org).isdigit() else None
+    return v2_update_purchase_order_exec(
+        tenant_id, user_id, username,
+        [int(pid)] if pid and str(pid).isdigit() else [],
+        org_id,
+        str((body or {}).get("purchaseChannel") or ""),
+        str((body or {}).get("purchasePlatform") or ""),
+        str((body or {}).get("externalOrderNo") or ""),
+        str((body or {}).get("deliveryMethod") or "EXPRESS"),
+        str((body or {}).get("expressCompany") or ""),
+        str((body or {}).get("trackingNo") or ""),
+        is_batch=False,
+    )
+
+
+@app.post("/api/erp-v2/orders/purchase-order/batch-exec")
+async def api_v2_po_batch_exec(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    body = await request.json()
+    ids = _v2_parse_ids((body or {}).get("ids"))
+    return v2_update_purchase_order_exec(
+        tenant_id, user_id, username,
+        ids,
+        None,
+        str((body or {}).get("purchaseChannel") or ""),
+        str((body or {}).get("purchasePlatform") or ""),
+        str((body or {}).get("externalOrderNo") or ""),
+        str((body or {}).get("deliveryMethod") or "EXPRESS"),
+        str((body or {}).get("expressCompany") or ""),
+        str((body or {}).get("trackingNo") or ""),
+        is_batch=True,
+    )
+
+
+@app.delete("/api/erp-v2/orders/purchase-order/delete")
+def api_v2_po_delete(request: FastApiRequest, id: int = 0):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    return v2_delete_purchase_orders(tenant_id, username, [id] if id else [])
+
+
+@app.delete("/api/erp-v2/orders/purchase-order/deleteBatch")
+def api_v2_po_delete_batch(request: FastApiRequest, ids: str = ""):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    return v2_delete_purchase_orders(tenant_id, username, _v2_parse_ids(ids))
+
+
+@app.post("/api/erp-v2/orders/purchase-order/forceCloseBatch")
+async def api_v2_po_force_close(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    body = await request.json()
+    return v2_force_close_purchase_orders(tenant_id, username, _v2_parse_ids((body or {}).get("ids")))
+
+
+# --- 3) 销售订单 V2 ---
+@app.get("/api/erp-v2/orders/sale-order/list")
+def api_v2_so_list(request: FastApiRequest, currentPage: int = 1, pageSize: int = 10, search: str = ""):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return v2_list_sale_orders(tenant_id, currentPage, pageSize, search)
+
+
+@app.get("/api/erp-v2/orders/sale-order/items")
+def api_v2_so_items(request: FastApiRequest, headerId: int = 0, isReadOnly: str = "0"):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return v2_get_sale_order_items(tenant_id, headerId, isReadOnly)
+
+
+@app.post("/api/erp-v2/orders/sale-order/add")
+async def api_v2_so_add(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    try:
+        info, rows = _v2_parse_info_rows(await request.json())
+        return v2_save_sale_order(tenant_id, user_id, username, info, rows, is_edit=False)
+    except ValueError as e:
+        return _v2_fail(str(e))
+
+
+@app.put("/api/erp-v2/orders/sale-order/edit")
+async def api_v2_so_edit(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, username = _get_erp_actor(request)
+    try:
+        info, rows = _v2_parse_info_rows(await request.json())
+        return v2_save_sale_order(tenant_id, user_id, username, info, rows, is_edit=True)
+    except ValueError as e:
+        return _v2_fail(str(e))
+
+
+@app.post("/api/erp-v2/orders/sale-order/audit")
+async def api_v2_so_audit(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    body = await request.json()
+    ids = _v2_parse_ids((body or {}).get("ids"))
+    return v2_audit_sale_orders(tenant_id, username, ids, str((body or {}).get("status") or "1"), str((body or {}).get("auditRemark") or ""))
+
+
+@app.delete("/api/erp-v2/orders/sale-order/delete")
+def api_v2_so_delete(request: FastApiRequest, id: int = 0):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    return v2_delete_sale_orders(tenant_id, username, [id] if id else [])
+
+
+@app.delete("/api/erp-v2/orders/sale-order/deleteBatch")
+def api_v2_so_delete_batch(request: FastApiRequest, ids: str = ""):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    return v2_delete_sale_orders(tenant_id, username, _v2_parse_ids(ids))
+
+
+@app.post("/api/erp-v2/orders/sale-order/forceCloseBatch")
+async def api_v2_so_force_close(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, username = _get_erp_actor(request)
+    body = await request.json()
+    return v2_force_close_sale_orders(tenant_id, username, _v2_parse_ids((body or {}).get("ids")))
+
+
+# --- 4) 跨订单查询与关联下游 ---
+@app.get("/api/erp-v2/orders/by-number")
+def api_v2_order_by_number(request: FastApiRequest, number: str = ""):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return v2_find_order_by_number(tenant_id, number)
+
+
+@app.get("/api/erp-v2/orders/downstream")
+def api_v2_order_downstream(request: FastApiRequest, number: str = ""):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return v2_get_downstream_bills(tenant_id, number)
+
+
 # ==================== 可插拔挂载：AliExpress 核心业务 + 跨系统联动 ====================
 if AE_PLUGIN_ACTIVE:
     from backend.ae_plugin import mount_ae_plugin
@@ -1311,6 +1975,186 @@ if AE_PLUGIN_ACTIVE:
     @app.get("/api/bridge/sync-logs")
     def api_bridge_sync_logs(limit: int = 100):
         return {"items": list_sync_logs(limit=limit)}
+
+
+# ==================== V2 财务管理统一 API（账户实时余额 / 资金流水 / 应收应付核销 / 费用收支） ====================
+from backend.erp_v2_finance import (
+    get_finance_overview,
+    get_finance_ledger,
+    create_account_transfer,
+    get_receivables_data,
+    settle_receivables,
+    get_payables_data,
+    settle_payables,
+    list_expenses_and_income,
+    create_expense_or_income,
+    audit_finance_voucher,
+    invalidate_finance_voucher,
+    list_in_out_items,
+    create_in_out_item,
+    delete_in_out_item,
+)
+
+
+@app.get("/api/erp-v2/finance/overview")
+def api_v2_finance_overview(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return get_finance_overview(tenant_id=tenant_id)
+
+
+@app.get("/api/erp-v2/finance/ledger")
+def api_v2_finance_ledger(
+    request: FastApiRequest,
+    account_id: Optional[int] = None,
+    direction: str = "ALL",
+    q: str = "",
+    begin_date: str = "",
+    end_date: str = "",
+    limit: int = 300,
+):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return get_finance_ledger(
+        tenant_id=tenant_id,
+        account_id=account_id,
+        direction=direction,
+        q=q,
+        begin_date=begin_date,
+        end_date=end_date,
+        limit=limit,
+    )
+
+
+@app.post("/api/erp-v2/finance/transfer")
+async def api_v2_finance_transfer(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, _ = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return create_account_transfer(tenant_id=tenant_id, user_id=user_id, payload=body if isinstance(body, dict) else {})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/erp-v2/finance/receivables")
+def api_v2_finance_receivables(
+    request: FastApiRequest,
+    customer_id: Optional[int] = None,
+    q: str = "",
+):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return get_receivables_data(tenant_id=tenant_id, customer_id=customer_id, q=q)
+
+
+@app.post("/api/erp-v2/finance/receivables/settle")
+async def api_v2_finance_receivables_settle(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, _ = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return settle_receivables(tenant_id=tenant_id, user_id=user_id, payload=body if isinstance(body, dict) else {})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/erp-v2/finance/payables")
+def api_v2_finance_payables(
+    request: FastApiRequest,
+    supplier_id: Optional[int] = None,
+    q: str = "",
+):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return get_payables_data(tenant_id=tenant_id, supplier_id=supplier_id, q=q)
+
+
+@app.post("/api/erp-v2/finance/payables/settle")
+async def api_v2_finance_payables_settle(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, _ = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return settle_payables(tenant_id=tenant_id, user_id=user_id, payload=body if isinstance(body, dict) else {})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/erp-v2/finance/expenses")
+def api_v2_finance_expenses(
+    request: FastApiRequest,
+    biz_type: str = "",
+    q: str = "",
+):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return list_expenses_and_income(tenant_id=tenant_id, biz_type=biz_type, q=q)
+
+
+@app.post("/api/erp-v2/finance/expenses")
+async def api_v2_finance_expenses_create(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, _ = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return create_expense_or_income(tenant_id=tenant_id, user_id=user_id, payload=body if isinstance(body, dict) else {})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/erp-v2/finance/vouchers/{ah_id}/audit")
+async def api_v2_finance_voucher_audit(ah_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return audit_finance_voucher(
+            tenant_id=tenant_id,
+            ah_id=ah_id,
+            status=str((body or {}).get("status") or ""),
+            audit_remark=str((body or {}).get("auditRemark") or (body or {}).get("audit_remark") or ""),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/erp-v2/finance/vouchers/{ah_id}")
+def api_v2_finance_voucher_delete(ah_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    try:
+        return invalidate_finance_voucher(tenant_id=tenant_id, ah_id=ah_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/erp-v2/finance/in-out-items")
+def api_v2_finance_in_out_items_list(request: FastApiRequest, biz_type: str = ""):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    return {"items": list_in_out_items(tenant_id=tenant_id, biz_type=biz_type)}
+
+
+@app.post("/api/erp-v2/finance/in-out-items")
+async def api_v2_finance_in_out_items_create(request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return create_in_out_item(tenant_id=tenant_id, payload=body if isinstance(body, dict) else {})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/erp-v2/finance/in-out-items/{item_id}")
+def api_v2_finance_in_out_items_delete(item_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, _, _ = _get_erp_actor(request)
+    try:
+        return delete_in_out_item(tenant_id=tenant_id, item_id=item_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ==================== 反向代理至 jshERP-boot (景芯智ERP 主系统) ====================

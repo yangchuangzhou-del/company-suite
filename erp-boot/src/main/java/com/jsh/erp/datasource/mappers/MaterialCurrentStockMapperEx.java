@@ -20,4 +20,8 @@ public interface MaterialCurrentStockMapperEx {
     BigDecimal getCurrentUnitPriceByMId(@Param("materialId") Long materialId);
 
     void batchDeleteByDepots(@Param("ids") String ids[]);
+
+    List<MaterialCurrentStock> lockByMaterialAndDepot(
+            @Param("materialId") Long materialId,
+            @Param("depotId") Long depotId);
 }

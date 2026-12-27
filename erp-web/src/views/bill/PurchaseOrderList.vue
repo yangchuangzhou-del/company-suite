@@ -25,6 +25,7 @@
                       <a-divider style="margin: 4px 0;" />
                       <div class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="initSupplier(0)"><a-icon type="reload" /> 刷新列表</div>
                     </div>
+                    <a-select-option value="">全部</a-select-option>
                     <a-select-option v-for="(item,index) in supList" :key="index" :value="item.id">
                       {{ item.supplier }}
                     </a-select-option>
@@ -64,6 +65,7 @@
                 <a-col :xl="6" :lg="8" :md="12" :sm="24">
                   <a-form-item label="操作员" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择操作员" showSearch allow-clear optionFilterProp="children" v-model="queryParam.creator" style="width: 100%;">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in userList" :key="index" :value="item.id">
                         {{ item.userName }}
                       </a-select-option>
@@ -78,6 +80,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="结算账户" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择结算账户" showSearch allow-clear optionFilterProp="children" v-model="queryParam.accountId">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in accountList" :key="index" :value="item.id">
                         {{ item.name }}
                       </a-select-option>
@@ -87,6 +90,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="审核状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择审核状态" allow-clear v-model="queryParam.status">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option value="0">未审核</a-select-option>
                       <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
                       <a-select-option value="1">已审核</a-select-option>
@@ -97,6 +101,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="执行状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择执行状态" allow-clear v-model="queryParam.execStatus">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option value="0">待采购</a-select-option>
                       <a-select-option value="1">采购中</a-select-option>
                       <a-select-option value="3">已发货</a-select-option>
@@ -133,18 +138,13 @@
             icon="check"
             :disabled="selectedUnauditIds.length === 0"
             @click="handleBatchAudit">
-            批量审核并转采购入库{{ selectedUnauditIds.length ? ' (' + selectedUnauditIds.length + ')' : '' }}
+            批量审核{{ selectedUnauditIds.length ? ' (' + selectedUnauditIds.length + ')' : '' }}
           </a-button>
           <a-button
             icon="car"
             :disabled="selectedAuditedIds.length === 0"
             @click="openBatchExecModal">
             批量采购/物流{{ selectedAuditedIds.length ? ' (' + selectedAuditedIds.length + ')' : '' }}
-          </a-button>
-          <a-button
-            icon="printer"
-            @click="openPoPrintModal">
-            生成采购订单(PDF/打印)
           </a-button>
           <a-button v-if="isShowExcel && btnEnableList.indexOf(3)>-1" icon="download" @click="handleExport">导出</a-button>
           <a-popover trigger="click" placement="right">
@@ -175,7 +175,7 @@
             </template>
             <a-button icon="setting">列设置</a-button>
           </a-popover>
-          <a-tooltip placement="left" title="采购订单审核通过后将自动生成待收货采购入库单。" slot="action">
+          <a-tooltip placement="left" title="采购订单审核通过后进入待采购状态；到货后请在「采购入库 -> 按采购订单收货」或订单详情页登记收货（支持全收与分批收货）。" slot="action">
             <a-icon v-if="btnEnableList.indexOf(1)>-1" type="question-circle" style="font-size:20px;float:right;" />
           </a-tooltip>
         </div>
@@ -198,7 +198,7 @@
               <a @click="myHandleDetail(record, '采购订单', prefixNo)">查看</a>
               <template v-if="checkFlag && btnEnableList.indexOf(2)>-1 && (record.status === '0' || record.status === '4') && record.deleteFlag !== '1'">
                 <a-divider type="vertical" />
-                <a style="color: #1890ff; font-weight: 500;" @click="handleRowAudit(record)">审核并转采购入库</a>
+                <a style="color: #1890ff; font-weight: 500;" @click="handleRowAudit(record)">审核</a>
               </template>
               <template v-if="record.status == '1' && record.deleteFlag !== '1'">
                 <a-divider type="vertical" />
@@ -263,6 +263,14 @@
               <a-tag v-if="record.deleteFlag === '1'" color="red">已失效</a-tag>
               <a-tag v-else color="green">有效</a-tag>
             </template>
+            <template slot="customRenderQty" slot-scope="text, record">
+              <div style="line-height: 1.35;">
+                <div style="font-weight: 500;">{{ text != null && text !== '' ? Math.round(Number(text)) : 0 }}</div>
+                <div v-if="record._receivedQty > 0" style="font-size: 11px; color: #15803d;">
+                  已收 {{ Math.round(record._receivedQty) }}<span v-if="record._pendingQty > 0" style="color: #ea580c;"> / 剩 {{ Math.round(record._pendingQty) }}</span>
+                </div>
+              </div>
+            </template>
           </a-table>
         </div>
         <!-- table区域-end -->
@@ -291,9 +299,15 @@
 
             <!-- Tab 1: 供应商直采 -->
             <template v-if="execForm.purchaseChannel === 'SUPPLIER'">
-              <a-form-item label="供应商" :required="true">
+              <a-alert
+                v-if="execBatchIds.length > 0"
+                type="info"
+                show-icon
+                style="margin: 0 24px 12px 42px;"
+                message="供应商已前置在「物料中心 / 采购单」确认，批量登记仅更新采购途径与物流信息，不会覆盖各采购单原供应商" />
+              <a-form-item v-else label="供应商">
                 <a-select
-                  placeholder="请搜索并选择供应商"
+                  placeholder="默认沿用物料中心供应商，仅需临时更换时选择"
                   showSearch
                   allow-clear
                   optionFilterProp="children"
@@ -439,7 +453,74 @@
             @keyup.enter.native="confirmQuickAddDict" />
         </a-modal>
         <vendor-modal ref="vendorModalForm" @ok="vendorModalFormOk"></vendor-modal>
-        <purchase-order-print-modal ref="poPrintModal"></purchase-order-print-modal>
+        <!-- 分批收货弹窗（V2 领域能力） -->
+        <a-modal
+          :title="'分批收货入库 — ' + (receivePoNo || '')"
+          :visible="receiveModalVisible"
+          :confirmLoading="receiveSaving"
+          @ok="submitPartialReceive"
+          @cancel="receiveModalVisible = false"
+          okText="确认本次收货"
+          cancelText="取消"
+          :width="820">
+          <a-spin :spinning="receiveLoading">
+            <a-row :gutter="12" style="margin-bottom: 12px;">
+              <a-col :span="8">
+                <div style="font-size: 12px; color: #64748b; margin-bottom: 4px;">入库仓库 <span style="color:#ff4d4f;">*</span></div>
+                <a-select v-model="receiveForm.depot_id" placeholder="请选择入库仓库" style="width: 100%;">
+                  <a-select-option v-for="d in receiveDepots" :key="d.id" :value="d.id">{{ d.name }}</a-select-option>
+                </a-select>
+              </a-col>
+              <a-col :span="8">
+                <div style="font-size: 12px; color: #64748b; margin-bottom: 4px;">过账模式</div>
+                <a-radio-group v-model="receiveForm.auto_approve" size="small">
+                  <a-radio-button :value="true">直接审核入库</a-radio-button>
+                  <a-radio-button :value="false">待检入库(IQC)</a-radio-button>
+                </a-radio-group>
+              </a-col>
+              <a-col :span="8">
+                <div style="font-size: 12px; color: #64748b; margin-bottom: 4px;">本批快递单号（选填）</div>
+                <a-input v-model="receiveForm.tracking_no" placeholder="如本批独立发货可填写" />
+              </a-col>
+            </a-row>
+            <a-table
+              :columns="receiveItemCols"
+              :dataSource="receiveItems"
+              rowKey="id"
+              size="small"
+              bordered
+              :pagination="false"
+              :scroll="{ y: 240 }">
+              <span slot="qtySlot" slot-scope="t, r">
+                <a-input-number
+                  v-model="r.receive_qty"
+                  :min="0"
+                  :max="Number(r.pending_qty || 0)"
+                  :precision="0"
+                  size="small"
+                  style="width: 96px;" />
+              </span>
+            </a-table>
+            <div style="margin-top: 10px;">
+              <a-input v-model="receiveForm.remark" placeholder="本批收货备注（选填，如：第一批到货）" />
+            </div>
+            <div v-if="receiveBatches.length > 0" style="margin-top: 14px;">
+              <div style="font-weight: 600; font-size: 13px; margin-bottom: 6px; color: #334155;">历史收货批次记录（{{ receiveBatches.length }} 批）</div>
+              <a-table
+                :columns="receiveBatchCols"
+                :dataSource="receiveBatches"
+                rowKey="id"
+                size="small"
+                bordered
+                :pagination="false">
+                <span slot="stSlot" slot-scope="t">
+                  <a-tag v-if="String(t) === '1'" color="green">已入库</a-tag>
+                  <a-tag v-else color="orange">待检/未审</a-tag>
+                </span>
+              </a-table>
+            </div>
+          </a-spin>
+        </a-modal>
       </a-card>
     </a-col>
   </a-row>
@@ -448,9 +529,9 @@
 <script>
   import Vue from 'vue'
   import { getAction, postAction } from '@/api/manage'
+  import { bomErrMsg, bomHttp } from '@/utils/bomHttp'
   import PurchaseOrderModal from './modules/PurchaseOrderModal'
   import BillDetail from './dialog/BillDetail'
-  import PurchaseOrderPrintModal from './dialog/PurchaseOrderPrintModal'
   import BillExcelIframe from '@/components/tools/BillExcelIframe'
   import VendorModal from '../system/modules/VendorModal'
   import { JeecgListMixin } from '@/mixins/JeecgListMixin'
@@ -463,7 +544,6 @@
     components: {
       PurchaseOrderModal,
       BillDetail,
-      PurchaseOrderPrintModal,
       BillExcelIframe,
       VendorModal,
       JEllipsis,
@@ -516,10 +596,8 @@
           { title: '供应商', dataIndex: 'organName',width:120, ellipsis:true},
           { title: '商品名称', dataIndex: '_materialName',width:180, ellipsis:true},
           { title: '规格', dataIndex: '_standard',width:150, ellipsis:true},
-          { title: '数量', dataIndex: 'materialCount',width:70,
-            customRender: function (text) {
-              return text != null && text !== '' ? Math.round(Number(text)) : 0
-            }
+          { title: '数量', dataIndex: 'materialCount',width:110,
+            scopedSlots: { customRender: 'customRenderQty' }
           },
           { title: '单价', dataIndex: '_unitPrice',width:80},
           { title: '金额合计', dataIndex: 'totalPrice',width:85},
@@ -569,12 +647,12 @@
           }
         ],
         url: {
-          list: "/depotHead/list",
-          delete: "/depotHead/delete",
-          deleteBatch: "/depotHead/deleteBatch",
-          forceCloseBatch: "/depotHead/forceCloseBatch",
+          list: "/api/erp-v2/orders/purchase-order/list",
+          delete: "/api/erp-v2/orders/purchase-order/delete",
+          deleteBatch: "/api/erp-v2/orders/purchase-order/deleteBatch",
+          forceCloseBatch: "/api/erp-v2/orders/purchase-order/forceCloseBatch",
           batchSetLastDepositUrl: "/depotHead/batchSetLastDeposit",
-          batchSetStatusUrl: "/depotHead/batchSetStatus"
+          batchSetStatusUrl: "/api/erp-v2/orders/purchase-order/audit"
         },
         execModalVisible: false,
         execSaving: false,
@@ -596,7 +674,35 @@
           deliveryMethod: 'EXPRESS',
           expressCompany: '',
           trackingNo: ''
-        }
+        },
+        receiveModalVisible: false,
+        receiveLoading: false,
+        receiveSaving: false,
+        receivePoNo: '',
+        receiveItems: [],
+        receiveBatches: [],
+        receiveDepots: [],
+        receiveForm: {
+          depot_id: undefined,
+          auto_approve: true,
+          tracking_no: '',
+          remark: ''
+        },
+        receiveItemCols: [
+          { title: '物料名称', dataIndex: 'material_name', width: 160, ellipsis: true },
+          { title: '规格', dataIndex: 'standard', width: 130, ellipsis: true },
+          { title: '单位', dataIndex: 'unit', width: 60, align: 'center' },
+          { title: '下单数量', dataIndex: 'ordered_qty', width: 85, align: 'right' },
+          { title: '已入库', dataIndex: 'received_qty', width: 80, align: 'right' },
+          { title: '剩余待收', dataIndex: 'pending_qty', width: 85, align: 'right' },
+          { title: '本次收货', key: 'receive_qty', width: 115, align: 'center', scopedSlots: { customRender: 'qtySlot' } }
+        ],
+        receiveBatchCols: [
+          { title: '入库单号', dataIndex: 'number', width: 160 },
+          { title: '状态', dataIndex: 'status', width: 95, align: 'center', scopedSlots: { customRender: 'stSlot' } },
+          { title: '创建时间', dataIndex: 'create_time', width: 155 },
+          { title: '备注', dataIndex: 'remark', ellipsis: true }
+        ]
       }
     },
     created() {
@@ -656,10 +762,10 @@
         const count = targetIds.length
         this.$auditDecision({
           title: `批量审核采购订单（共 ${count} 条）`,
-          passHint: `审核通过后将自动为选中的 ${count} 条采购订单生成对应的待收货采购入库单。`,
+          passHint: `审核通过后，选中的 ${count} 条采购订单将进入「待采购」状态（不自动生成入库单）。`,
           onConfirm: ({ status, auditRemark }) => postAction(this.url.batchSetStatusUrl, { status, ids, auditRemark }),
           onSuccess: ({ status }) => {
-            this.$message.success(status === '4' ? `已批量标记 ${count} 条采购订单为审核不通过` : `已批量审核 ${count} 条采购订单并生成待收货采购入库单`)
+            this.$message.success(status === '4' ? `已批量标记 ${count} 条采购订单为审核不通过` : `已批量审核通过 ${count} 条采购订单`)
             this.onClearSelected()
             this.loadData()
           }
@@ -668,10 +774,10 @@
       handleRowAudit (record) {
         this.$auditDecision({
           title: `采购订单审核 — ${record.number || ''}`,
-          passHint: '审核通过后将自动生成待收货采购入库单。',
+          passHint: '审核通过后将进入「待采购」状态，到货后可在「采购入库」或订单详情页登记收货。',
           onConfirm: ({ status, auditRemark }) => postAction(this.url.batchSetStatusUrl, { status, ids: String(record.id), auditRemark }),
           onSuccess: ({ status }) => {
-            this.$message.success(status === '4' ? '已标记为审核不通过' : '已审核并自动生成待收货采购入库单')
+            this.$message.success(status === '4' ? '已标记为审核不通过' : '采购订单审核通过')
             this.loadData()
           }
         })
@@ -761,7 +867,7 @@
         this.execForm = {
           id: null,
           number: '',
-          organId: first.organId || undefined,
+          organId: undefined,
           purchaseChannel: first.purchaseChannel || 'SUPPLIER',
           purchasePlatform: first.purchasePlatform || '',
           externalOrderNo: first.externalOrderNo || '',
@@ -774,12 +880,7 @@
       savePurchaseExec () {
         const isBatch = this.execBatchIds && this.execBatchIds.length > 0
         if (!isBatch && !this.execForm.id) return
-        if (this.execForm.purchaseChannel === 'SUPPLIER') {
-          if (!this.execForm.organId) {
-            this.$message.warning('供应商直采请选择供应商')
-            return
-          }
-        } else {
+        if (this.execForm.purchaseChannel === 'ECOMMERCE') {
           if (!(this.execForm.purchasePlatform || '').trim()) {
             this.$message.warning('请选择采购平台')
             return
@@ -788,7 +889,7 @@
         const isSelfDelivery = this.execForm.purchaseChannel === 'SUPPLIER' && this.execForm.deliveryMethod === 'SELF_DELIVERY'
         this.execSaving = true
         const payload = {
-          organId: this.execForm.purchaseChannel === 'SUPPLIER' ? this.execForm.organId : null,
+          organId: (!isBatch && this.execForm.purchaseChannel === 'SUPPLIER') ? (this.execForm.organId || null) : null,
           purchaseChannel: this.execForm.purchaseChannel || '',
           purchasePlatform: this.execForm.purchaseChannel === 'ECOMMERCE' ? (this.execForm.purchasePlatform || '') : '',
           externalOrderNo: this.execForm.externalOrderNo || '',
@@ -796,9 +897,9 @@
           expressCompany: isSelfDelivery ? '' : (this.execForm.expressCompany || ''),
           trackingNo: isSelfDelivery ? '' : (this.execForm.trackingNo || '')
         }
-        let reqUrl = '/depotHead/updatePurchaseExec'
+        let reqUrl = '/api/erp-v2/orders/purchase-order/exec'
         if (isBatch) {
-          reqUrl = '/depotHead/batchUpdatePurchaseExec'
+          reqUrl = '/api/erp-v2/orders/purchase-order/batch-exec'
           payload.ids = this.execBatchIds.join(',')
         } else {
           payload.id = this.execForm.id
@@ -832,56 +933,93 @@
           }
         }
       },
-      openPoPrintModal () {
-        const sourceRows = (this.selectionRows && this.selectionRows.length > 0)
-          ? this.selectionRows.filter(r => r && r.deleteFlag !== '1')
-          : (this.dataSource || []).filter(r => r && r.deleteFlag !== '1')
-        if (!sourceRows.length) {
-          this.$message.warning('当前没有可生成采购订单的记录，请先筛选或勾选采购单')
+      openPartialReceiveModal (record) {
+        if (!record || !record.number) return
+        this.receivePoNo = record.number
+        this.receiveModalVisible = true
+        this.receiveLoading = true
+        this.receiveItems = []
+        this.receiveBatches = []
+        this.receiveForm = {
+          depot_id: undefined,
+          auto_approve: true,
+          tracking_no: record.trackingNo || '',
+          remark: ''
+        }
+        Promise.all([
+          bomHttp.get(`/api/erp-v2/purchase-orders/${encodeURIComponent(record.number)}/receiving`),
+          bomHttp.get('/api/erp-bom/depots')
+        ]).then(([recRes, depRes]) => {
+          const d = (recRes && recRes.data) || {}
+          this.receiveItems = (d.items || []).map(it => ({
+            ...it,
+            receive_qty: Number(it.pending_qty || 0)
+          }))
+          this.receiveBatches = d.batches || []
+          const depots = (depRes && depRes.data && depRes.data.items) || []
+          this.receiveDepots = depots.filter(x => x.depot_type !== 'PLATFORM')
+          const rawDef = this.receiveDepots.find(x => x.depot_type === 'RAW') || this.receiveDepots[0]
+          if (rawDef) this.receiveForm.depot_id = rawDef.id
+        }).catch(err => {
+          this.$message.error(bomErrMsg(err, '加载分批收货明细失败'))
+        }).finally(() => {
+          this.receiveLoading = false
+        })
+      },
+      submitPartialReceive () {
+        if (!this.receiveForm.depot_id) {
+          this.$message.warning('请选择入库仓库')
           return
         }
-        const hide = this.$message.loading('正在汇总采购明细...', 0)
-        Promise.all(sourceRows.map(row =>
-          getAction('/depotItem/getDetailList', { headerId: row.id, mpList: '', linkType: 'basic', isReadOnly: '1' })
-            .then(res => {
-              const rows = (res && res.code === 200 && res.data && Array.isArray(res.data.rows)) ? res.data.rows : []
-              return rows.filter(it => it && it.barCode).map(it => ({
-                ...it,
-                supplierName: row.organName || it.defaultSupplierName || '未指定供应商',
-                billNumber: row.number
-              }))
-            })
-            .catch(() => [])
-        )).then(nested => {
-          hide()
-          const flatItems = nested.reduce((acc, arr) => acc.concat(arr), [])
-          if (!flatItems.length) {
-            this.$message.warning('未获取到可打印的采购商品明细')
-            return
-          }
-          let defaultSupplier = ''
-          if (this.queryParam.organId && Array.isArray(this.supList)) {
-            const matched = this.supList.find(s => String(s.id) === String(this.queryParam.organId))
-            if (matched) defaultSupplier = matched.supplier
-          }
-          const singleBillNo = sourceRows.length === 1 ? sourceRows[0].number : ''
-          this.$refs.poPrintModal.open({
-            items: flatItems,
-            defaultSupplier,
-            billNo: singleBillNo
-          })
-        }).catch(() => {
-          hide()
-          this.$message.error('汇总采购明细失败')
+        const items = (this.receiveItems || [])
+          .filter(it => Number(it.receive_qty || 0) > 0)
+          .map(it => ({
+            po_item_id: it.id,
+            material_id: it.material_id,
+            receive_qty: Number(it.receive_qty)
+          }))
+        if (!items.length) {
+          this.$message.warning('请至少填写一项大于 0 的本次收货数量')
+          return
+        }
+        this.receiveSaving = true
+        bomHttp.post(`/api/erp-v2/purchase-orders/${encodeURIComponent(this.receivePoNo)}/partial-receive`, {
+          depot_id: this.receiveForm.depot_id,
+          auto_approve: this.receiveForm.auto_approve,
+          tracking_no: this.receiveForm.tracking_no,
+          remark: this.receiveForm.remark,
+          items
+        }).then(res => {
+          const data = (res && res.data) || {}
+          this.$message.success(`分批收货成功，已生成入库单 ${data.created_in_bill_no || ''}`)
+          this.receiveModalVisible = false
+          this.loadData()
+        }).catch(err => {
+          this.$message.error(bomErrMsg(err, '分批收货提交失败'))
+        }).finally(() => {
+          this.receiveSaving = false
         })
       },
       loadPurchaseItemDetails (list) {
         if (!Array.isArray(list) || list.length === 0) return
+        const poNos = list.map(r => r && r.number).filter(Boolean)
+        if (poNos.length > 0) {
+          bomHttp.post('/api/erp-v2/purchase-orders/progress-batch', { po_nos: poNos }).then(res => {
+            const prog = (res && res.data && res.data.progress) || {}
+            list.forEach(row => {
+              const p = row && row.number ? prog[row.number] : null
+              if (p) {
+                this.$set(row, '_receivedQty', Number(p.received_qty || 0))
+                this.$set(row, '_pendingQty', Number(p.pending_qty || 0))
+              }
+            })
+          }).catch(() => {})
+        }
         const validRows = list.filter(r => r && r.id && !r._detailLoaded)
         if (validRows.length === 0) return
         validRows.forEach(row => {
           this.$set(row, '_detailLoaded', true)
-          getAction('/depotItem/getDetailList', {
+          getAction('/api/erp-v2/orders/purchase-order/items', {
             headerId: row.id,
             mpList: '',
             linkType: 'basic'

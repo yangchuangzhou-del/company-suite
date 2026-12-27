@@ -104,6 +104,7 @@ public class MaterialExtendController {
                     if(StringUtil.isNotEmpty(md.getSku())){
                         item.put("sku", md.getSku());
                     }
+                    item.put("skuImg", md.getSkuImg() != null ? md.getSkuImg() : "");
                     item.put("purchaseDecimal", md.getPurchaseDecimal());
                     item.put("commodityDecimal", md.getCommodityDecimal());
                     item.put("wholesaleDecimal", md.getWholesaleDecimal());

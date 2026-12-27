@@ -7,6 +7,8 @@ public class Depot {
 
     private String name;
 
+    private String depotCode;
+
     private String address;
 
     private BigDecimal warehousing;
@@ -45,6 +47,14 @@ public class Depot {
 
     public void setName(String name) {
         this.name = name == null ? null : name.trim();
+    }
+
+    public String getDepotCode() {
+        return depotCode;
+    }
+
+    public void setDepotCode(String depotCode) {
+        this.depotCode = depotCode == null ? null : depotCode.trim().toUpperCase();
     }
 
     public String getAddress() {

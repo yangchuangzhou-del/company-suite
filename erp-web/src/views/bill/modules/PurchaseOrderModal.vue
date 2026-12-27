@@ -244,7 +244,7 @@
           },
           number:{
             rules: [
-              { required: true, message: '请输入单据编号!' }
+              { required: true, message: '请输入业务单号!' }
             ]
           },
           organId:{
@@ -252,9 +252,9 @@
           }
         },
         url: {
-          add: '/depotHead/addDepotHeadAndDetail',
-          edit: '/depotHead/updateDepotHeadAndDetail',
-          detailList: '/depotItem/getDetailList',
+          add: '/api/erp-v2/orders/purchase-order/add',
+          edit: '/api/erp-v2/orders/purchase-order/edit',
+          detailList: '/api/erp-v2/orders/purchase-order/items',
           importExcelUrl: "/depotItem/importItemExcel",
         }
       }

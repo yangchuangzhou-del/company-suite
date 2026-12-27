@@ -6,14 +6,14 @@
         <div class="table-page-search-wrapper">
           <a-form layout="inline" @keyup.enter.native="searchQuery">
             <a-row :gutter="24">
+              <a-col :md="4" :sm="24">
+                <a-form-item label="商品ID" :labelCol="{ span: 7 }" :wrapperCol="{ span: 16, offset: 1 }">
+                  <a-input placeholder="输入主键ID" v-model="queryParam.materialId" allowClear />
+                </a-form-item>
+              </a-col>
               <a-col :md="5" :sm="24">
-                <a-form-item label="类型" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-select v-model="queryParam.materialType" placeholder="请选择类型" @change="searchQuery">
-                    <a-select-option value="PRODUCT">成品</a-select-option>
-                    <a-select-option value="MATERIAL">原材料</a-select-option>
-                    <a-select-option value="SEMI">半成品</a-select-option>
-                    <a-select-option value="ALL">全部</a-select-option>
-                  </a-select>
+                <a-form-item label="关键词" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                  <a-input placeholder="条码 / 名称 / 助记码" v-model="queryParam.materialParam" allowClear />
                 </a-form-item>
               </a-col>
               <a-col :md="5" :sm="24">
@@ -29,15 +29,12 @@
                 </a-form-item>
               </a-col>
               <a-col :md="5" :sm="24">
-                <a-form-item label="关键词" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-input placeholder="条码 / 名称 / 助记码" v-model="queryParam.materialParam" allowClear />
-                </a-form-item>
-              </a-col>
-              <a-col :md="4" :sm="24">
-                <a-form-item label="状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-select placeholder="全部状态" v-model="queryParam.enabled" allowClear @change="searchQuery">
-                    <a-select-option value="1">启用</a-select-option>
-                    <a-select-option value="0">禁用</a-select-option>
+                <a-form-item label="类型" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                  <a-select v-model="queryParam.materialType" placeholder="请选择类型" @change="searchQuery">
+                    <a-select-option value="PRODUCT">成品</a-select-option>
+                    <a-select-option value="MATERIAL">原材料</a-select-option>
+                    <a-select-option value="SEMI">半成品</a-select-option>
+                    <a-select-option value="ALL">全部</a-select-option>
                   </a-select>
                 </a-form-item>
               </a-col>
@@ -55,6 +52,11 @@
             <template v-if="toggleSearchStatus">
               <a-row :gutter="24">
                 <a-col :md="6" :sm="24">
+                  <a-form-item label="品牌" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-input placeholder="请输入品牌" v-model="queryParam.brand" allowClear />
+                  </a-form-item>
+                </a-col>
+                <a-col :md="6" :sm="24">
                   <a-form-item label="规格" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-input placeholder="请输入规格" v-model="queryParam.standard" allowClear />
                   </a-form-item>
@@ -65,8 +67,12 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="品牌" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-input placeholder="请输入品牌" v-model="queryParam.brand" allowClear />
+                  <a-form-item label="状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-select placeholder="全部状态" v-model="queryParam.enabled" allowClear @change="searchQuery">
+                      <a-select-option value="">全部</a-select-option>
+                      <a-select-option value="1">启用</a-select-option>
+                      <a-select-option value="0">已停用</a-select-option>
+                    </a-select>
                   </a-form-item>
                 </a-col>
               </a-row>
@@ -76,7 +82,7 @@
         <!-- 操作按钮区域 -->
         <div class="table-operator" style="margin-top: 5px">
           <a-button v-if="btnEnableList.indexOf(1)>-1" @click="handleAdd" type="primary" icon="plus">新增</a-button>
-          <a-button v-if="btnEnableList.indexOf(3)>-1" @click="handleExportXls('商品信息')" icon="download">导出</a-button>
+          <a-button v-if="btnEnableList.indexOf(3)>-1" @click="handleExportXls('商品列表')" icon="download">导出</a-button>
           <a-popover trigger="click" placement="right">
             <template slot="content">
               <a-checkbox-group @change="onColChange" v-model="settingDataIndex" :defaultValue="settingDataIndex">
@@ -113,19 +119,25 @@
             :scroll="scroll"
             :loading="loading"
             @change="handleTableChange">
-            <span slot="action" slot-scope="text, record">
+            <span slot="action" slot-scope="text, record" style="white-space: nowrap;">
               <a @click="handleEdit(record)">编辑</a>
               <template v-if="btnEnableList.indexOf(1)>-1">
                 <a-divider type="vertical" />
                 <a @click="handleCopyAdd(record)">复制</a>
                 <a-divider type="vertical" />
-                <a @click="handleToggleEnabled(record)">{{ record.enabled ? '禁用' : '启用' }}</a>
-                <a-divider type="vertical" />
-                <a-popconfirm title="确定将此商品设为失效吗？" @confirm="() => handleDelete(record.id)">
-                  <a style="color: #ff4d4f">失效</a>
-                </a-popconfirm>
+                <a @click="handleToggleEnabled(record)">{{ record.enabled ? '停用' : '启用' }}</a>
+                <template v-if="!record.enabled && Number(record.stock || 0) <= 0">
+                  <a-divider type="vertical" />
+                  <a-popconfirm title="确定彻底移除（失效）此已停用且无库存的商品吗？" @confirm="() => handleDelete(record.id)">
+                    <a style="color: #ff4d4f">失效</a>
+                  </a-popconfirm>
+                </template>
               </template>
             </span>
+            <template slot="customRenderName" slot-scope="text, record">
+              <a-tag color="blue" style="margin-right:4px; font-family:Consolas,monospace; font-size:11px;">#{{ record.id }}</a-tag>
+              <span>{{ text }}</span>
+            </template>
             <template slot="customPic" slot-scope="text, record">
               <a-popover placement="right" trigger="click">
                 <template slot="content">
@@ -166,7 +178,7 @@
   import JEllipsis from '@/components/jeecg/JEllipsis'
   import Vue from 'vue'
 
-  const COLUMNS_STORAGE_KEY = 'materialColumns_v3'
+  const COLUMNS_STORAGE_KEY = 'materialColumns_v4'
 
   export default {
     name: 'MaterialList',
@@ -181,6 +193,7 @@
         labelCol: { span: 5 },
         wrapperCol: { span: 18, offset: 1 },
         queryParam: {
+          materialId: '',
           materialType: 'PRODUCT',
           categoryId: undefined,
           materialParam: '',
@@ -196,20 +209,21 @@
         settingDataIndex: [],
         columns: [],
         defDataIndex: [
-          'mBarCode', 'materialType', 'name', 'standard', 'model',
-          'categoryName', 'defaultSupplierName', 'unit', 'stock', 'purchaseDecimal', 'wholesaleDecimal',
-          'enabled', 'action'
+          'id', 'mBarCode', 'name', 'brand', 'standard', 'model',
+          'categoryName', 'unit', 'stock', 'purchaseDecimal', 'wholesaleDecimal',
+          'action'
         ],
         defColumns: [
+          { title: '商品ID', dataIndex: 'id', width: 82, align: 'center' },
           { title: '图片', dataIndex: 'pic', width: 60, scopedSlots: { customRender: 'customPic' } },
           { title: '条码', dataIndex: 'mBarCode', width: 130 },
-          { title: '类型', dataIndex: 'materialType', width: 80, align: 'center', scopedSlots: { customRender: 'customRenderMaterialType' } },
-          { title: '名称', dataIndex: 'name', width: 180, ellipsis: true },
+          { title: '名称', dataIndex: 'name', width: 200, ellipsis: true, scopedSlots: { customRender: 'customRenderName' } },
+          { title: '品牌', dataIndex: 'brand', width: 100, ellipsis: true },
           { title: '规格', dataIndex: 'standard', width: 120, ellipsis: true },
           { title: '型号', dataIndex: 'model', width: 110, ellipsis: true },
-          { title: '颜色', dataIndex: 'color', width: 70, ellipsis: true },
-          { title: '品牌', dataIndex: 'brand', width: 100, ellipsis: true },
+          { title: '多属性', dataIndex: 'sku', width: 110, ellipsis: true },
           { title: '类别', dataIndex: 'categoryName', width: 100, ellipsis: true },
+          { title: '类型', dataIndex: 'materialType', width: 80, align: 'center', scopedSlots: { customRender: 'customRenderMaterialType' } },
           { title: '默认供应商', dataIndex: 'defaultSupplierName', width: 130, ellipsis: true },
           {
             title: '单位', dataIndex: 'unit', width: 85, ellipsis: true,
@@ -226,7 +240,7 @@
           { title: '最低售价', dataIndex: 'lowDecimal', width: 85 },
           { title: '备注', dataIndex: 'remark', width: 120, ellipsis: true },
           { title: '状态', dataIndex: 'enabled', align: 'center', width: 70, scopedSlots: { customRender: 'customRenderEnabled' } },
-          { title: '操作', dataIndex: 'action', align: 'center', width: 175, scopedSlots: { customRender: 'action' } }
+          { title: '操作', dataIndex: 'action', align: 'center', width: 185, scopedSlots: { customRender: 'action' } }
         ],
         url: {
           list: '/material/list',
@@ -272,7 +286,7 @@
         this.loading = true
         postAction(this.url.batchSetStatusUrl, { status: nextStatus, ids: String(record.id) }).then((res) => {
           if (res.code === 200) {
-            this.$message.success(nextStatus ? '已启用' : '已禁用')
+            this.$message.success(nextStatus ? '已启用' : '已停用')
             this.loadData()
           } else {
             this.$message.warning((res.data && res.data.message) || '操作失败')
@@ -311,6 +325,7 @@
       },
       searchReset() {
         this.queryParam = {
+          materialId: '',
           materialType: 'PRODUCT',
           categoryId: undefined,
           materialParam: '',

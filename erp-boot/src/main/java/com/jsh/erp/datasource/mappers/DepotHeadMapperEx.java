@@ -312,4 +312,21 @@ public interface DepotHeadMapperEx {
 
     BigDecimal getAllDepositByLinkNumber(
             @Param("linkNumber") String linkNumber);
+
+    int syncV2PurchaseOrderItemsOnStockIn(@Param("poNo") String poNo);
+
+    int syncV2PurchaseOrderExecOnStockIn(@Param("poNo") String poNo);
+
+    int syncV2SaleOrderItemsOnStockOut(@Param("soNo") String soNo);
+
+    int syncV2SaleOrderExecOnStockOut(@Param("soNo") String soNo);
+
+    Map<String, Object> findV2SaleOrderForLock(@Param("soNo") String soNo);
+
+    List<Map<String, Object>> findV2SaleOrderItemsForCheck(@Param("soNo") String soNo);
+
+    BigDecimal getShippedQtyForV2SaleOrderItem(
+            @Param("soNo") String soNo,
+            @Param("materialId") Long materialId,
+            @Param("excludeHeaderId") Long excludeHeaderId);
 }

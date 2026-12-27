@@ -64,6 +64,7 @@
             </template>
             <template slot="customRenderDepotType" slot-scope="depotType">
               <span v-if="depotType === 'RAW'">原材料仓</span>
+              <span v-else-if="depotType === 'SEMI'">半成品仓</span>
               <span v-else-if="depotType === 'FINISHED'">成品仓</span>
               <span v-else-if="depotType === 'PLATFORM'">第三方平台仓</span>
               <span v-else>通用仓</span>
@@ -134,7 +135,8 @@
             width: 200,
             scopedSlots: { customRender: 'action' },
           },
-          {title: '仓库名称', dataIndex: 'name', width: 200},
+          {title: '仓库编码', dataIndex: 'depotCode', width: 100, align: 'center'},
+          {title: '仓库名称', dataIndex: 'name', width: 180},
           {title: '仓库类型', dataIndex: 'depotType', width: 120, align: 'center', scopedSlots: { customRender: 'customRenderDepotType' }},
           {title: '仓库地址', dataIndex: 'address', width: 200},
           {title: '仓储费', dataIndex: 'warehousing', width: 80},

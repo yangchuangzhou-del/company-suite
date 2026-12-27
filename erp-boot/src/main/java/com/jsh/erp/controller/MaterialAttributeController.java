@@ -148,4 +148,18 @@ public class MaterialAttributeController extends BaseController {
         }
         return dataArray;
     }
+
+    /**
+     * 快速向已有属性追加一个新属性值
+     */
+    @PostMapping(value = "/appendValue")
+    @ApiOperation(value = "快速追加属性值")
+    public String appendValue(@RequestBody JSONObject obj, HttpServletRequest request) throws Exception {
+        Long id = obj.getLong("id");
+        String value = obj.getString("value");
+        JSONArray list = materialAttributeService.appendAttributeValue(id, value, request);
+        Map<String, Object> objectMap = new HashMap<>();
+        objectMap.put("rows", list);
+        return returnJson(objectMap, ErpInfo.OK.name, ErpInfo.OK.code);
+    }
 }

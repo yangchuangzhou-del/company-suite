@@ -101,8 +101,9 @@ public class MaterialController extends BaseController {
         String remark = StringUtil.getInfo(search, "remark");
         String mpList = StringUtil.getInfo(search, "mpList");
         String materialType = StringUtil.getInfo(search, "materialType");
+        String materialId = StringUtil.getInfo(search, "materialId");
         List<MaterialVo4Unit> list = materialService.select(materialParam, standard, model, color, brand, mfrs, otherField1, otherField2,
-                otherField3, weight, expiryNum, enableSerialNumber, enableBatchNumber, position, enabled, remark, categoryId, mpList, materialType);
+                otherField3, weight, expiryNum, enableSerialNumber, enableBatchNumber, position, enabled, remark, categoryId, mpList, materialType, materialId);
         return getDataTable(list);
     }
 

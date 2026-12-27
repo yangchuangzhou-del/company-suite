@@ -37,7 +37,8 @@ public interface MaterialMapperEx {
             @Param("remark") String remark,
             @Param("idList") List<Long> idList,
             @Param("mpList") String mpList,
-            @Param("materialType") String materialType);
+            @Param("materialType") String materialType,
+            @Param("materialId") Long materialId);
 
     Long insertSelectiveEx(Material record);
 

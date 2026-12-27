@@ -52,21 +52,38 @@
     </select>
 
     <select id="getAccountSum" resultType="java.math.BigDecimal">
-        select ifnull(sum(dh.change_amount),0) from jsh_depot_head dh
-        where 1=1 and dh.pay_type != '预付款'
-        <if test="accountId != null">
-            and dh.account_id = #{accountId}
-        </if>
-        <if test="beginTime != null">
-            and dh.oper_time >= #{beginTime}
-        </if>
-        <if test="endTime != null">
-            and dh.oper_time &lt;= #{endTime}
-        </if>
-        <if test="forceFlag">
-            and (dh.status = '1' or dh.status = '2' or dh.status = '3')
-        </if>
-        and ifnull(dh.delete_flag,'0') !='1'
+        select
+            ifnull((select sum(dh.change_amount) from jsh_depot_head dh
+            where 1=1 and dh.pay_type != '预付款'
+            <if test="accountId != null">
+                and dh.account_id = #{accountId}
+            </if>
+            <if test="beginTime != null">
+                and dh.oper_time >= #{beginTime}
+            </if>
+            <if test="endTime != null">
+                and dh.oper_time &lt;= #{endTime}
+            </if>
+            <if test="forceFlag">
+                and (dh.status = '1' or dh.status = '2' or dh.status = '3')
+            </if>
+            and ifnull(dh.delete_flag,'0') !='1'), 0)
+            +
+            ifnull((select sum(so.deposit) from erp_sale_order so
+            where so.is_valid = 0 and ifnull(so.deposit, 0) &gt; 0
+            <if test="accountId != null">
+                and so.account_id = #{accountId}
+            </if>
+            <if test="beginTime != null">
+                and so.create_time >= #{beginTime}
+            </if>
+            <if test="endTime != null">
+                and so.create_time &lt;= #{endTime}
+            </if>
+            <if test="forceFlag">
+                and so.audit_status = 1
+            </if>
+            ), 0)
     </select>
 
     <select id="getAccountSumByHead" resultType="java.math.BigDecimal">
@@ -127,7 +144,7 @@
 
     <select id="getAccountSumByParam" resultType="com.jsh.erp.datasource.entities.AccountVo4Sum">
         select a.id,
-            (select ifnull(sum(dh.change_amount),0) from jsh_depot_head dh
+            ((select ifnull(sum(dh.change_amount),0) from jsh_depot_head dh
             where 1=1 and dh.pay_type != '预付款'
             and dh.account_id = a.id
             <if test="beginTime != null">
@@ -139,7 +156,20 @@
             <if test="forceFlag">
                 and (dh.status = '1' or dh.status = '2' or dh.status = '3')
             </if>
-            and ifnull(dh.delete_flag,'0') !='1') accountSum,
+            and ifnull(dh.delete_flag,'0') !='1')
+            +
+            (select ifnull(sum(so.deposit),0) from erp_sale_order so
+            where so.is_valid = 0 and ifnull(so.deposit, 0) &gt; 0
+            and so.account_id = a.id
+            <if test="beginTime != null">
+                and so.create_time >= #{beginTime}
+            </if>
+            <if test="endTime != null">
+                and so.create_time &lt;= #{endTime}
+            </if>
+            <if test="forceFlag">
+                and so.audit_status = 1
+            </if>)) accountSum,
             (select ifnull(sum(ah.change_amount),0) from jsh_account_head ah
             where 1=1 and ah.account_id = a.id
             <if test="beginTime != null">
@@ -346,6 +376,28 @@
         </if>
         and ifnull(dh.change_amount, 0)!=0
         and ifnull(dh.delete_flag,'0') !='1'
+        <!--V2 销售订单预收订金流水 -->
+        UNION ALL
+        select so.so_no as number, '销售订单预收订金' as newType, 'bill' as fromType, s.supplier, so.deposit as change_amount,
+               date_format(so.create_time,'%Y-%m-%d %H:%i:%S') as oTime, '' as AList, '' as AMList, so.remark
+        from erp_sale_order so left join jsh_supplier s on so.customer_id = s.id and ifnull(s.delete_flag,'0') !='1'
+        where so.is_valid = 0 and ifnull(so.deposit, 0) &gt; 0
+        <if test="accountId != null">
+            and so.account_id=#{accountId}
+        </if>
+        <if test="number != null and number !=''">
+            <bind name="bindNumber" value="'%'+number+'%'"/>
+            and so.so_no like #{bindNumber}
+        </if>
+        <if test="beginTime != null and beginTime !=''">
+            and so.create_time >= #{beginTime}
+        </if>
+        <if test="endTime != null and endTime !=''">
+            and so.create_time &lt;= #{endTime}
+        </if>
+        <if test="forceFlag">
+            and so.audit_status = 1
+        </if>
         ORDER BY oTime desc
         <if test="offset != null and rows != null">
             limit #{offset},#{rows}
@@ -494,6 +546,27 @@
             </if>
             and ifnull(dh.change_amount, 0)!=0
             and ifnull(dh.delete_flag,'0') !='1'
+            <!--V2 销售订单预收订金流水 -->
+            UNION ALL
+            select count(1) a
+            from erp_sale_order so
+            where so.is_valid = 0 and ifnull(so.deposit, 0) &gt; 0
+            <if test="accountId != null">
+                and so.account_id=#{accountId}
+            </if>
+            <if test="number != null and number !=''">
+                <bind name="bindNumber" value="'%'+number+'%'"/>
+                and so.so_no like #{bindNumber}
+            </if>
+            <if test="beginTime != null and beginTime !=''">
+                and so.create_time >= #{beginTime}
+            </if>
+            <if test="endTime != null and endTime !=''">
+                and so.create_time &lt;= #{endTime}
+            </if>
+            <if test="forceFlag">
+                and so.audit_status = 1
+            </if>
         ) cc
     </select>
 

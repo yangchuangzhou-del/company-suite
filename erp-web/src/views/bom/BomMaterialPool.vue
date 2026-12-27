@@ -6,7 +6,7 @@
         <div style="display: flex; gap: 8px; margin-bottom: 10px; align-items: center; flex-wrap: wrap;">
           <a-input-search
             v-model="matQuery"
-            placeholder="搜名称 / 规格 / 供应商 / 品牌"
+            placeholder="搜名称 / 规格 / 供应商 / 品牌 / 货架位"
             allowClear
             style="flex: 1; min-width: 180px;"
             @search="loadMaterials"
@@ -42,6 +42,10 @@
             <span v-if="t">{{ t }}</span>
             <span v-else style="color: #94a3b8;">-</span>
           </span>
+          <span slot="posSlot" slot-scope="t">
+            <a-tag v-if="t" color="geekblue" style="margin-right: 0;">{{ t }}</a-tag>
+            <span v-else style="color: #cbd5e1;">-</span>
+          </span>
           <div slot="stkSlot" slot-scope="t, r" style="font-size: 12px;">
             <b style="color: #1d4ed8;">{{ fmt(r.factory_stock, 0) }}</b>
             <div v-if="r.default_depot_name" style="font-size: 11px; color: #64748b;">{{ r.default_depot_name }}</div>
@@ -67,11 +71,11 @@
           <!-- 统一精简信息卡片 -->
           <div class="compact-card">
             <a-row :gutter="10">
-              <a-col :md="6" :sm="12">
+              <a-col :md="5" :sm="12">
                 <div class="mini-lbl">核定单价 (¥)</div>
                 <a-input-number v-model="editStdPrice" :min="0" :step="0.01" :precision="6" size="small" style="width: 100%;" />
               </a-col>
-              <a-col :md="7" :sm="12">
+              <a-col :md="6" :sm="12">
                 <div class="mini-lbl">默认供应商</div>
                 <a-auto-complete
                   v-model="metaForm.default_supplier"
@@ -81,26 +85,43 @@
                   style="width: 100%;"
                 />
               </a-col>
-              <a-col :md="7" :sm="12">
+              <a-col :md="5" :sm="12">
                 <div class="mini-lbl">关联仓库</div>
-                <a-select v-model="metaForm.default_depot_id" size="small" style="width: 100%;" placeholder="选择仓库">
+                <a-select v-model="metaForm.default_depot_id" size="small" style="width: 100%;" placeholder="选择仓库" @change="onMetaDepotChange">
                   <a-select-option v-for="d in erpDepots" :key="d.id" :value="d.id">
                     {{ d.name }}{{ d.is_default ? ' (默认)' : '' }}
                   </a-select-option>
                 </a-select>
               </a-col>
-              <a-col :md="4" :sm="12">
+              <a-col :md="5" :sm="12">
+                <div class="mini-lbl">仓位货架</div>
+                <a-select
+                  v-model="metaForm.shelf_position"
+                  size="small"
+                  showSearch
+                  allowClear
+                  optionFilterProp="children"
+                  placeholder="选择货架位"
+                  style="width: 100%;"
+                >
+                  <a-select-option v-for="loc in depotLocations" :key="loc.id" :value="loc.location_code">
+                    {{ loc.location_code }}{{ loc.zone ? (' (' + loc.zone + ')') : '' }}
+                  </a-select-option>
+                </a-select>
+              </a-col>
+              <a-col :md="3" :sm="12">
                 <div class="mini-lbl">单位</div>
                 <a-input v-model="metaForm.unit" size="small" placeholder="PCS" />
               </a-col>
             </a-row>
 
             <div class="compact-footer">
-              <div style="display: flex; align-items: center; gap: 10px;">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <span style="font-size: 13px; color: #334155;">
                   实时库存：<b style="color: #1d4ed8; font-size: 15px;">{{ fmt(activeDetail.material.factory_stock, 0) }}</b> {{ activeDetail.material.unit || 'PCS' }}
                 </span>
                 <a-button size="small" @click="openStockModal">入库 / 盘点</a-button>
+                <a-button size="small" icon="printer" @click="printCurrentLabel">打印货架标签</a-button>
               </div>
               <a-button type="primary" size="small" icon="save" :loading="savingAll" @click="saveAllAndSync">
                 保存{{ (activeDetail.used_in_boms || []).length ? '并同步 BOM (' + activeDetail.used_in_boms.length + ')' : '' }}
@@ -187,7 +208,7 @@
                     </div>
                   </template>
                 </a-table-column>
-                <a-table-column title="更新时间" dataIndex="updated_at" width="135" />
+                <a-table-column title="更新时间" dataIndex="update_time" width="135" />
                 <a-table-column title="操作" width="135" align="center">
                   <template slot-scope="t, r">
                     <a v-if="!r.is_preferred" @click="setPreferred(r)">设为首选</a>
@@ -204,7 +225,7 @@
 
             <a-tab-pane key="history" :tab="'价格走势 (' + (activeDetail.price_history || []).length + ')'">
               <a-table :dataSource="activeDetail.price_history || []" rowKey="id" size="small" bordered :pagination="{ pageSize: 10 }">
-                <a-table-column title="时间" dataIndex="recorded_at" width="145" />
+                <a-table-column title="时间" dataIndex="create_time" width="145" />
                 <a-table-column title="供应商/品牌" dataIndex="brand" width="120" />
                 <a-table-column title="原单价" dataIndex="old_price" width="95">
                   <template slot-scope="t">{{ Number(t || 0) > 0 ? ('¥' + fmt(t, 6)) : '建档' }}</template>
@@ -283,6 +304,7 @@
 
 <script>
 import { bomErrMsg, bomHttp, fmtBomNum } from '@/utils/bomHttp'
+import { printMaterialLabels } from '@/utils/labelPrint'
 
 export default {
   name: 'BomMaterialPool',
@@ -303,7 +325,8 @@ export default {
       savingAll: false,
       lastRecalcDiffs: [],
 
-      metaForm: { unit: 'PCS', default_supplier: '', default_depot_id: undefined },
+      metaForm: { unit: 'PCS', default_supplier: '', default_depot_id: undefined, shelf_position: undefined },
+      depotLocations: [],
       stockLogs: [],
       stockModalVisible: false,
       savingStock: false,
@@ -325,12 +348,12 @@ export default {
       },
 
       matCols: [
-        { title: '序号', key: 'seq', width: 48, align: 'center', customRender: (t, r, i) => i + 1 },
-        { title: '规格 / 名称', key: 'spec', width: 170, scopedSlots: { customRender: 'specSlot' } },
-        { title: '供应商', dataIndex: 'default_supplier', width: 110, ellipsis: true, scopedSlots: { customRender: 'supSlot' } },
-        { title: '品牌', dataIndex: 'brand', width: 85, ellipsis: true },
-        { title: '库存', key: 'stk', width: 78, scopedSlots: { customRender: 'stkSlot' } },
-        { title: '单价', key: 'price', width: 88, align: 'right', scopedSlots: { customRender: 'priceSlot' } }
+        { title: '序号', key: 'seq', width: 45, align: 'center', customRender: (t, r, i) => i + 1 },
+        { title: '规格 / 名称', key: 'spec', width: 155, scopedSlots: { customRender: 'specSlot' } },
+        { title: '仓位货架', dataIndex: 'shelf_position', width: 92, align: 'center', scopedSlots: { customRender: 'posSlot' } },
+        { title: '供应商', dataIndex: 'default_supplier', width: 95, ellipsis: true, scopedSlots: { customRender: 'supSlot' } },
+        { title: '库存', key: 'stk', width: 75, scopedSlots: { customRender: 'stkSlot' } },
+        { title: '单价', key: 'price', width: 85, align: 'right', scopedSlots: { customRender: 'priceSlot' } }
       ]
     }
   },
@@ -404,12 +427,27 @@ export default {
           this.metaForm = {
             unit: mat.unit || 'PCS',
             default_supplier: mat.default_supplier || '',
-            default_depot_id: mat.default_depot_id || this.globalDefaultDepotId
+            default_depot_id: mat.default_depot_id || this.globalDefaultDepotId,
+            shelf_position: mat.shelf_position || undefined
           }
+          this.loadDepotLocations(this.metaForm.default_depot_id)
           this.loadStockLogs(matId)
         })
         .catch(e => this.$message.error(bomErrMsg(e, '加载详情失败')))
         .finally(() => { this.detailLoading = false })
+    },
+    loadDepotLocations (depotId) {
+      if (!depotId) {
+        this.depotLocations = []
+        return
+      }
+      bomHttp.get('/api/erp-v2/depot-locations', { params: { depot_id: depotId, enabled: '1' } })
+        .then(r => { this.depotLocations = (r && r.data && r.data.items) || [] })
+        .catch(() => { this.depotLocations = [] })
+    },
+    onMetaDepotChange (depotId) {
+      this.metaForm.shelf_position = undefined
+      this.loadDepotLocations(depotId)
     },
     loadStockLogs (matId) {
       bomHttp.get('/api/erp-bom/master-materials/' + matId + '/stock-logs')
@@ -428,6 +466,13 @@ export default {
           default_supplier: this.metaForm.default_supplier || '',
           default_depot_id: this.metaForm.default_depot_id || null
         })
+        const erpMid = this.activeDetail.material.erp_material_id
+        if (erpMid) {
+          await bomHttp.put('/api/erp-v2/materials/' + erpMid + '/position', {
+            shelf_position: (this.metaForm.shelf_position || '').trim(),
+            depot_id: this.metaForm.default_depot_id || null
+          })
+        }
         const newPrice = Number(this.editStdPrice || 0)
         const priceChanged = Math.abs(newPrice - Number(this.origStdPrice || 0)) > 1e-7
         if (priceChanged) {
@@ -451,6 +496,20 @@ export default {
     openStockModal () {
       this.stockForm = { warehouse_type: 'FACTORY', mode: 'DELTA', inputQty: 1, remark: '' }
       this.stockModalVisible = true
+    },
+    printCurrentLabel () {
+      if (!this.activeDetail || !this.activeDetail.material) return
+      const m = this.activeDetail.material
+      const ok = printMaterialLabels([{
+        bar_code: m.material_code || '',
+        material_name: m.part_name || '',
+        spec: m.spec || '',
+        shelf_position: (this.metaForm.shelf_position || m.shelf_position || '').trim(),
+        qty: m.factory_stock,
+        unit: this.metaForm.unit || m.unit || 'PCS',
+        depot_name: m.default_depot_name || ''
+      }])
+      if (!ok) this.$message.warning('浏览器拦截了打印窗口，请允许弹窗后重试')
     },
     submitStockAdjust () {
       if (!this.activeDetail) return

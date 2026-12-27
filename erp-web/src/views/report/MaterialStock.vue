@@ -55,7 +55,19 @@
                 </a-col>
                 <a-col :md="6" :sm="24">
                   <a-form-item label="仓位货架" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-input style="width: 100%" placeholder="请输入仓位货架查询" v-model="queryParam.position"></a-input>
+                    <a-select
+                      style="width: 100%"
+                      showSearch
+                      allowClear
+                      optionFilterProp="children"
+                      placeholder="请选择仓位货架"
+                      v-model="queryParam.position"
+                    >
+                      <a-select-option value="">全部</a-select-option>
+                      <a-select-option v-for="loc in depotLocations" :key="loc.id" :value="loc.location_code">
+                        {{ loc.location_code }}{{ loc.depot_name ? (' [' + loc.depot_name + ']') : '' }}
+                      </a-select-option>
+                    </a-select>
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
@@ -167,6 +179,7 @@
   import MaterialDepotStockList from './modules/MaterialDepotStockList'
   import { JeecgListMixin } from '@/mixins/JeecgListMixin'
   import { getAction, getFileAccessHttpUrl } from '@/api/manage'
+  import { bomHttp } from '@/utils/bomHttp'
   import {queryMaterialCategoryTreeList} from '@/api/api'
   import { getMpListShort } from "@/utils/util"
   import JEllipsis from '@/components/jeecg/JEllipsis'
@@ -204,6 +217,7 @@
         },
         depotSelected:[],
         depotList: [],
+        depotLocations: [],
         categoryTree:[],
         currentStock: '',
         currentStockPrice: '',
@@ -253,6 +267,7 @@
     },
     created() {
       this.getDepotData()
+      this.loadDepotLocations()
       this.loadCategoryTreeData()
       this.initColumnsSetting()
     },
@@ -276,6 +291,11 @@
             this.$message.info(res.data);
           }
         })
+      },
+      loadDepotLocations() {
+        bomHttp.get('/api/erp-v2/depot-locations', { params: { enabled: '1' } })
+          .then(r => { this.depotLocations = (r && r.data && r.data.items) || [] })
+          .catch(() => { this.depotLocations = [] })
       },
       getImgUrl(imgName, type) {
         if(imgName && imgName.split(',')) {

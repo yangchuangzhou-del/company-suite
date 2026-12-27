@@ -51,6 +51,7 @@
                         <a-divider style="margin: 4px 0;" />
                         <div class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="initCustomer(0)"><a-icon type="reload" /> 刷新列表</div>
                       </div>
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in cusList" :key="index" :value="item.id">
                         {{ item.supplier }}
                       </a-select-option>
@@ -60,6 +61,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="操作员" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择操作员" showSearch allow-clear optionFilterProp="children" v-model="queryParam.creator">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in userList" :key="index" :value="item.id">
                         {{ item.userName }}
                       </a-select-option>
@@ -69,6 +71,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="结算账户" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择结算账户" showSearch allow-clear optionFilterProp="children" v-model="queryParam.accountId">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in accountList" :key="index" :value="item.id">
                         {{ item.name }}
                       </a-select-option>
@@ -78,6 +81,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="审核状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择审核状态" allow-clear v-model="queryParam.status">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option value="0">未审核</a-select-option>
                       <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
                       <a-select-option value="1">已审核</a-select-option>
@@ -88,18 +92,10 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="执行状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择执行状态" allow-clear v-model="queryParam.execStatus">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option value="0">未出库</a-select-option>
                       <a-select-option value="1">部分出库</a-select-option>
                       <a-select-option value="2">已出库</a-select-option>
-                    </a-select>
-                  </a-form-item>
-                </a-col>
-                <a-col :md="6" :sm="24">
-                  <a-form-item label="销售人员" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-select placeholder="请选择销售人员" showSearch allow-clear optionFilterProp="children" v-model="queryParam.salesMan">
-                      <a-select-option v-for="(item,index) in salesManList" :key="index" :value="item.value">
-                        {{ item.text }}
-                      </a-select-option>
                     </a-select>
                   </a-form-item>
                 </a-col>
@@ -163,7 +159,7 @@
                 <a-divider type="vertical" />
                 <a @click="handleAuditAndTransferOut(record)">审核并转出库</a>
               </template>
-              <template v-else-if="record.status === '1' && Number(record.execStatus || 0) !== 2 && btnEnableList.indexOf(1)>-1">
+              <template v-else-if="record.status === '1' && Number(record.execStatus || 0) !== 2 && Number(record.remainingToShipQty != null ? record.remainingToShipQty : 1) > 0 && btnEnableList.indexOf(1)>-1">
                 <a-divider type="vertical" />
                 <a @click="handleRowTransferOut(record)">转销售出库</a>
                 <template v-if="Number(record.execStatus || 0) === 1">
@@ -172,6 +168,10 @@
                     <a>强制结单</a>
                   </a-popconfirm>
                 </template>
+              </template>
+              <template v-else-if="record.status === '1' && (Number(record.pendingOutCount || 0) > 0 || Number(record.allocatedOutQty || 0) > 0)">
+                <a-divider type="vertical" />
+                <a @click="goLinkedSaleOut(record)">查看出库单</a>
               </template>
               <template v-if="record.status === '0' && btnEnableList.indexOf(1)>-1">
                 <a-divider type="vertical" />
@@ -196,10 +196,11 @@
               </a-tooltip>
               <a-tag v-else-if="status == '9'" color="orange">审核中</a-tag>
             </template>
-            <template slot="customRenderExecStatus" slot-scope="execStatus">
+            <template slot="customRenderExecStatus" slot-scope="execStatus, record">
               <a-tag v-if="execStatus == 2" color="cyan">已出库</a-tag>
               <a-tag v-else-if="execStatus == 1" color="blue">部分出库</a-tag>
-              <a-tag v-else color="default">未出库</a-tag>
+              <a-tag v-else-if="Number((record && record.pendingOutCount) || 0) > 0" color="purple">待仓库出库</a-tag>
+              <a-tag v-else color="orange">未出库</a-tag>
             </template>
             <template slot="customRenderPurchaseStatus" slot-scope="purchaseStatus">
               <a-tag v-if="purchaseStatus == '0'" color="red">未采购</a-tag>
@@ -276,67 +277,54 @@
           offset: 1
         },
         // 默认索引
-        defDataIndex:['action','organName','number','materialsList','operTimeStr','userName','materialCount','totalPrice',
-          'totalTaxLastMoney','changeAmount','lastDeposit','status','execStatus','purchaseStatus'],
+        defDataIndex:['number','status','execStatus','organName','materialsList','materialCount','totalPrice','changeAmount','userName','operTimeStr','action'],
         // 默认列
         defColumns: [
-          {
-            title: '操作',
-            dataIndex: 'action',
-            align:"center", width: 240,
-            scopedSlots: { customRender: 'action' },
+          { title: '销售单号', dataIndex: 'number', width: 165 },
+          { title: '审核状态', dataIndex: 'status', width: 85, align: "center",
+            scopedSlots: { customRender: 'customRenderStatus' }
           },
-          { title: '客户', dataIndex: 'organName',width:120, ellipsis:true},
-          { title: '销售单号', dataIndex: 'number',width:140},
-          { title: '商品信息', dataIndex: 'materialsList',width:220, ellipsis:true},
-          { title: '创建时间', dataIndex: 'operTimeStr',width:145},
-          { title: '销售人员', dataIndex: 'salesManStr',width:120},
-          { title: '操作员', dataIndex: 'userName',width:80, ellipsis:true},
-          { title: '数量', dataIndex: 'materialCount',width:60},
-          { title: '金额合计', dataIndex: 'totalPrice',width:80},
-          { title: '含税合计', dataIndex: 'totalTaxLastMoney',width:80,
-            customRender:function (text,record,index) {
-              if(record.discountLastMoney) {
-                return (record.discountMoney + record.discountLastMoney).toFixed(2);
-              } else {
-                return record.totalPrice;
-              }
-            }
+          { title: '执行状态', dataIndex: 'execStatus', width: 88, align: "center",
+            scopedSlots: { customRender: 'customRenderExecStatus' }
           },
-          { title: '优惠率', dataIndex: 'discount',width:60,
-            customRender:function (text,record,index) {
-              return text? text + '%':''
-            }
+          { title: '客户', dataIndex: 'organName', width: 125, ellipsis: true },
+          { title: '销售商品', dataIndex: 'materialsList', width: 220, ellipsis: true },
+          { title: '数量', dataIndex: 'materialCount', width: 75, align: 'right',
+            customRender: t => (t != null && t !== '' ? Math.round(Number(t)) : 0)
           },
-          { title: '收款优惠', dataIndex: 'discountMoney',width:80},
-          { title: '优惠后金额', dataIndex: 'discountLastMoney',width:100},
-          { title: '结算账户', dataIndex: 'accountName',width:80},
-          { title: '收取订金', dataIndex: 'changeAmount',width:80},
-          { title: '剩余订金', dataIndex: 'lastDeposit',width:80},
-          { title: '备注', dataIndex: 'remark',width:200},
+          { title: '订单总额', dataIndex: 'totalPrice', width: 95, align: 'right',
+            customRender: t => Number(t || 0).toFixed(2)
+          },
+          { title: '预收订金', dataIndex: 'changeAmount', width: 90, align: 'right',
+            customRender: t => Number(t || 0).toFixed(2)
+          },
+          { title: '操作员', dataIndex: 'userName', width: 85, ellipsis: true },
+          { title: '创建时间', dataIndex: 'operTimeStr', width: 150 },
+          { title: '结算账户', dataIndex: 'accountName', width: 95 },
+          { title: '备注', dataIndex: 'remark', width: 180, ellipsis: true },
           { title: '采购进度', dataIndex: 'purchaseStatus', width: 80, align: "center",
             scopedSlots: { customRender: 'customRenderPurchaseStatus' }
           },
-          { title: '审核状态', dataIndex: 'status', width: 80, align: "center",
-            scopedSlots: { customRender: 'customRenderStatus' }
-          },
-          { title: '执行状态', dataIndex: 'execStatus', width: 85, align: "center",
-            scopedSlots: { customRender: 'customRenderExecStatus' }
+          {
+            title: '操作',
+            dataIndex: 'action',
+            align: "center", width: 235, fixed: 'right',
+            scopedSlots: { customRender: 'action' },
           }
         ],
         url: {
-          list: "/depotHead/list",
-          delete: "/depotHead/delete",
-          deleteBatch: "/depotHead/deleteBatch",
-          forceCloseBatch: "/depotHead/forceCloseBatch",
-          batchSetStatusUrl: "/depotHead/batchSetStatus"
+          list: "/api/erp-v2/orders/sale-order/list",
+          delete: "/api/erp-v2/orders/sale-order/delete",
+          deleteBatch: "/api/erp-v2/orders/sale-order/deleteBatch",
+          forceCloseBatch: "/api/erp-v2/orders/sale-order/forceCloseBatch",
+          batchSetStatusUrl: "/api/erp-v2/orders/sale-order/audit"
         }
       }
     },
     created() {
-      if (!Vue.ls.get('XSDD_EXEC_V1')) {
+      if (!Vue.ls.get('XSDD_UI_V2')) {
         Vue.ls.remove(this.prefixNo)
-        Vue.ls.set('XSDD_EXEC_V1', 1)
+        Vue.ls.set('XSDD_UI_V2', 1)
         this.initColumnsSetting()
       }
       this.initSystemConfig()
@@ -415,9 +403,13 @@
           }
         })
       },
+      goLinkedSaleOut(record) {
+        if (!record || !record.number) return
+        this.$router.push({ path: '/bill/sale_out', query: { linkNumber: record.number } })
+      },
       handleRowTransferOut(record) {
         if (!record || !record.id) return
-        getAction('/depotItem/getDetailList', { headerId: record.id, mpList: '', linkType: 'basic' }).then((res) => {
+        getAction('/api/erp-v2/orders/sale-order/items', { headerId: record.id, mpList: '', linkType: 'basic' }).then((res) => {
           if (res && res.code === 200) {
             const deposit = Number(record.changeAmount || 0) - Number(record.finishDeposit || 0)
             const transferParam = {

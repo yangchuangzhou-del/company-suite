@@ -69,18 +69,20 @@
 
     <select id="selectByConditionDepotHead" parameterType="com.jsh.erp.datasource.entities.DepotHeadExample" resultMap="ResultMapEx">
         select jdh.*, s.supplier OrganName, u.username userName, a.name AccountName,
-               po.delivery_method linkDeliveryMethod, po.express_company linkExpressCompany, po.tracking_no linkTrackingNo,
-               po.link_apply poLinkApply
+               coalesce(nullif(v2po.delivery_method,''), po.delivery_method) linkDeliveryMethod,
+               coalesce(nullif(v2po.express_company,''), po.express_company) linkExpressCompany,
+               coalesce(nullif(v2po.tracking_no,''), po.tracking_no) linkTrackingNo,
+               coalesce(nullif(v2po.apply_no,''), po.link_apply) poLinkApply
         from (select dh.id
         from jsh_depot_head dh
         left join jsh_depot_item di on dh.id = di.header_id and ifnull(di.delete_flag,'0') !='1'
         left join jsh_material m on di.material_id = m.id and ifnull(m.delete_flag,'0') !='1'
         left join jsh_material_extend me on di.material_extend_id = me.id and ifnull(me.delete_flag,'0') !='1'
         where 1=1
-        <if test="type != null">
+        <if test="type != null and type != ''">
             and dh.type=#{type}
         </if>
-        <if test="subType != null">
+        <if test="subType != null and subType != ''">
             and dh.sub_type=#{subType}
         </if>
         <if test="statusArray != null and statusArray !=''">
@@ -108,9 +110,10 @@
             <bind name="bindNumber" value="'%'+number+'%'"/>
             and dh.number like #{bindNumber}
         </if>
-        <if test="linkApply != null">
+        <if test="linkApply != null and linkApply != ''">
             <bind name="bindLinkApply" value="'%'+linkApply+'%'"/>
-            and dh.link_apply like #{bindLinkApply}
+            and (dh.link_apply like #{bindLinkApply}
+                 or exists (select 1 from erp_purchase_order v2po3 where v2po3.po_no = dh.link_number and v2po3.is_valid = 0 and v2po3.apply_no like #{bindLinkApply}))
         </if>
         <if test="linkNumber != null">
             <bind name="bindLinkNumber" value="'%'+linkNumber+'%'"/>
@@ -159,11 +162,11 @@
             and di.depot_id=#{depotId}
         </if>
         <if test="depotArray != null and depotArray !=''">
-            and di.depot_id in (
+            and (di.depot_id is null or di.depot_id in (
             <foreach collection="depotArray" item="depotId" separator=",">
                 #{depotId}
             </foreach>
-            )
+            ))
         </if>
         <if test="creatorArray != null">
             and dh.creator in (
@@ -200,6 +203,7 @@
         <if test="trackingNo != null and trackingNo !=''">
             <bind name="bindTrackingNo" value="'%'+trackingNo+'%'"/>
             and (dh.tracking_no like #{bindTrackingNo}
+                 or exists (select 1 from erp_purchase_order v2po2 where v2po2.po_no = dh.link_number and v2po2.is_valid = 0 and v2po2.tracking_no like #{bindTrackingNo})
                  or exists (select 1 from jsh_depot_head po2 where po2.number = dh.link_number and ifnull(po2.delete_flag,'0') !='1' and po2.tracking_no like #{bindTrackingNo}))
         </if>
         <choose>
@@ -215,6 +219,7 @@
         </choose>
         group by dh.id) tb
         left join jsh_depot_head jdh on jdh.id=tb.id
+        left join erp_purchase_order v2po on jdh.link_number is not null and jdh.link_number != '' and v2po.po_no = jdh.link_number and v2po.is_valid = 0
         left join jsh_depot_head po on jdh.link_number is not null and jdh.link_number != '' and po.number = jdh.link_number and ifnull(po.delete_flag,'0') !='1'
         left join jsh_supplier s on jdh.organ_id=s.id and ifnull(s.delete_flag,'0') !='1'
         left join jsh_user u on jdh.creator=u.id
@@ -223,8 +228,8 @@
     </select>
 
     <select id="findMaterialsListMapByHeaderIdList" resultType="com.jsh.erp.datasource.vo.MaterialsListVo">
-        select jsh_depot_item.header_id, group_concat(concat(jsh_material.name,' ',ifnull(jsh_material.standard,''),' ',
-            ifnull(jsh_material.model,''),' ',ifnull(jsh_material.color,''))) as materialsList
+        select jsh_depot_item.header_id, group_concat(concat('[#', jsh_material.Id, '] ', jsh_material.name, ' ',
+            ifnull(jsh_material.standard,''), ' ', ifnull(jsh_material.model,''))) as materialsList
         from jsh_depot_item
         left join jsh_material on jsh_depot_item.material_id = jsh_material.Id and ifnull(jsh_material.delete_Flag,'0') !='1'
         where 1=1
@@ -254,9 +259,11 @@
     <select id="findDepotInfoListByHeaderIdList" resultType="java.util.HashMap">
         select di.header_id as headerId,
                min(di.depot_id) as depotId,
-               group_concat(distinct d.name separator ',') as depotName
+               group_concat(distinct d.name separator ',') as depotName,
+               group_concat(distinct nullif(trim(m.position), '') separator ',') as shelfPositions
         from jsh_depot_item di
         left join jsh_depot d on di.depot_id = d.id and ifnull(d.delete_flag,'0') !='1'
+        left join jsh_material m on di.material_id = m.id and ifnull(m.delete_flag,'0') !='1'
         where 1=1
         <if test="idList.size()>0">
             and di.header_id in
@@ -1264,11 +1271,11 @@
             and (m.name like #{bindKey} or m.standard like #{bindKey} or m.model like #{bindKey})
         </if>
         <if test="depotArray != null and depotArray !=''">
-            and di.depot_id in (
+            and (di.depot_id is null or di.depot_id in (
             <foreach collection="depotArray" item="depotId" separator=",">
                 #{depotId}
             </foreach>
-            )
+            ))
         </if>
         <if test="creatorArray != null">
             and dh.creator in (
@@ -1318,11 +1325,11 @@
             and (m.name like #{bindKey} or m.standard like #{bindKey} or m.model like #{bindKey})
         </if>
         <if test="depotArray != null and depotArray !=''">
-            and di.depot_id in (
+            and (di.depot_id is null or di.depot_id in (
             <foreach collection="depotArray" item="depotId" separator=",">
                 #{depotId}
             </foreach>
-            )
+            ))
         </if>
         <if test="creatorArray != null">
             and dh.creator in (
@@ -1414,11 +1421,11 @@
             or m.other_field2 like #{bindKey} or m.other_field3 like #{bindKey})
         </if>
         <if test="depotArray != null and depotArray !=''">
-            and di.depot_id in (
+            and (di.depot_id is null or di.depot_id in (
             <foreach collection="depotArray" item="depotId" separator=",">
                 #{depotId}
             </foreach>
-            )
+            ))
         </if>
         <if test="creatorArray != null">
             and dh.creator in (
@@ -1481,11 +1488,11 @@
             or m.other_field2 like #{bindKey} or m.other_field3 like #{bindKey})
         </if>
         <if test="depotArray != null and depotArray !=''">
-            and di.depot_id in (
+            and (di.depot_id is null or di.depot_id in (
             <foreach collection="depotArray" item="depotId" separator=",">
                 #{depotId}
             </foreach>
-            )
+            ))
         </if>
         <if test="creatorArray != null">
             and dh.creator in (
@@ -1511,5 +1518,97 @@
         where dh.link_number=#{linkNumber}
         and (dh.sub_type = '销售' or dh.sub_type = '采购')
         and ifnull(dh.delete_flag,'0') !='1'
+    </select>
+
+    <update id="syncV2PurchaseOrderItemsOnStockIn">
+        update erp_purchase_order_item
+        set received_qty = ifnull((
+            select sum(di.oper_number)
+            from jsh_depot_head dh
+            join jsh_depot_item di on di.header_id = dh.id and ifnull(di.delete_flag,'0') != '1'
+            where dh.type = '入库' and dh.sub_type = '采购' and dh.status = '1'
+              and ifnull(dh.delete_flag,'0') != '1'
+              and dh.link_number = #{poNo}
+              and di.material_id = erp_purchase_order_item.material_id
+        ), 0)
+        where is_valid = 0
+          and po_id in (select id from erp_purchase_order where po_no = #{poNo} and is_valid = 0)
+    </update>
+
+    <update id="syncV2PurchaseOrderExecOnStockIn">
+        update erp_purchase_order
+        set exec_status = case
+            when ifnull((select sum(poi.ordered_qty) from erp_purchase_order_item poi where poi.po_id = erp_purchase_order.id and poi.is_valid = 0), 0) &gt; 0
+                 and ifnull((select sum(poi.received_qty) from erp_purchase_order_item poi where poi.po_id = erp_purchase_order.id and poi.is_valid = 0), 0)
+                     &gt;= ifnull((select sum(poi.ordered_qty) from erp_purchase_order_item poi where poi.po_id = erp_purchase_order.id and poi.is_valid = 0), 0)
+                then 2
+            when ifnull((select sum(poi.received_qty) from erp_purchase_order_item poi where poi.po_id = erp_purchase_order.id and poi.is_valid = 0), 0) &gt; 0
+                then 4
+            else exec_status
+        end
+        where po_no = #{poNo} and is_valid = 0
+    </update>
+
+    <update id="syncV2SaleOrderItemsOnStockOut">
+        update erp_sale_order_item
+        set delivered_qty = ifnull((
+            select sum(di.oper_number)
+            from jsh_depot_head dh
+            join jsh_depot_item di on di.header_id = dh.id and ifnull(di.delete_flag,'0') != '1'
+            where dh.type = '出库' and dh.sub_type = '销售' and dh.status = '1'
+              and ifnull(dh.delete_flag,'0') != '1'
+              and dh.link_number = #{soNo}
+              and di.material_id = erp_sale_order_item.material_id
+        ), 0)
+        where is_valid = 0
+          and so_id in (select id from erp_sale_order where so_no = #{soNo} and is_valid = 0)
+    </update>
+
+    <update id="syncV2SaleOrderExecOnStockOut">
+        update erp_sale_order
+        set exec_status = case
+            when ifnull((select sum(soi.ordered_qty) from erp_sale_order_item soi where soi.so_id = erp_sale_order.id and soi.is_valid = 0), 0) &gt; 0
+                 and ifnull((select sum(soi.delivered_qty) from erp_sale_order_item soi where soi.so_id = erp_sale_order.id and soi.is_valid = 0), 0)
+                     &gt;= ifnull((select sum(soi.ordered_qty) from erp_sale_order_item soi where soi.so_id = erp_sale_order.id and soi.is_valid = 0), 0)
+                then 2
+            when ifnull((select sum(soi.delivered_qty) from erp_sale_order_item soi where soi.so_id = erp_sale_order.id and soi.is_valid = 0), 0) &gt; 0
+                then 1
+            else exec_status
+        end
+        where so_no = #{soNo} and is_valid = 0
+    </update>
+
+    <select id="findV2SaleOrderForLock" resultType="java.util.HashMap">
+        select id, so_no as soNo, audit_status as auditStatus, exec_status as execStatus, deposit
+        from erp_sale_order
+        where so_no = #{soNo} and is_valid = 0
+        limit 1
+        for update
+    </select>
+
+    <select id="findV2SaleOrderItemsForCheck" resultType="java.util.HashMap">
+        select soi.material_id as materialId,
+               ifnull(m.name, '') as materialName,
+               sum(soi.ordered_qty) as orderedQty
+        from erp_sale_order so
+        join erp_sale_order_item soi on soi.so_id = so.id and soi.is_valid = 0
+        left join jsh_material m on m.id = soi.material_id
+        where so.so_no = #{soNo} and so.is_valid = 0
+        group by soi.material_id, m.name
+    </select>
+
+    <select id="getShippedQtyForV2SaleOrderItem" resultType="java.math.BigDecimal">
+        select ifnull(sum(di.oper_number), 0)
+        from jsh_depot_head dh
+        join jsh_depot_item di on di.header_id = dh.id and ifnull(di.delete_flag,'0') != '1'
+        where dh.type = '出库'
+          and dh.sub_type = '销售'
+          and ifnull(dh.delete_flag,'0') != '1'
+          and dh.status != '4'
+          and dh.link_number = #{soNo}
+          and di.material_id = #{materialId}
+          <if test="excludeHeaderId != null">
+              and dh.id != #{excludeHeaderId}
+          </if>
     </select>
 </mapper>

@@ -122,9 +122,26 @@ public class MaterialService {
                                         String enableBatchNumber, String position, String enabled, String remark, String categoryId,
                                         String mpList, String materialType)
             throws Exception{
+        return select(materialParam, standard, model, color, brand, mfrs, otherField1, otherField2, otherField3,
+                weight, expiryNum, enableSerialNumber, enableBatchNumber, position, enabled, remark, categoryId, mpList, materialType, null);
+    }
+
+    public List<MaterialVo4Unit> select(String materialParam, String standard, String model, String color, String brand, String mfrs,
+                                        String otherField1, String otherField2, String otherField3, String weight, String expiryNum, String enableSerialNumber,
+                                        String enableBatchNumber, String position, String enabled, String remark, String categoryId,
+                                        String mpList, String materialType, String materialId)
+            throws Exception{
         String[] mpArr = new String[]{};
         if(StringUtil.isNotEmpty(mpList)){
             mpArr= mpList.split(",");
+        }
+        Long exactMaterialId = null;
+        if (StringUtil.isNotEmpty(materialId)) {
+            try {
+                exactMaterialId = Long.parseLong(materialId.trim());
+            } catch (NumberFormatException ignore) {
+                exactMaterialId = -1L;
+            }
         }
         List<MaterialVo4Unit> list = new ArrayList<>();
         try{
@@ -135,7 +152,7 @@ public class MaterialService {
             PageUtils.startPage();
             list= materialMapperEx.selectByConditionMaterial(materialParam, standard, model, color, brand, mfrs,
                     otherField1, otherField2, otherField3, weight, expiryNum,
-                    enableSerialNumber, enableBatchNumber, position, enabled, remark, idList, mpList, materialType);
+                    enableSerialNumber, enableBatchNumber, position, enabled, remark, idList, mpList, materialType, exactMaterialId);
             if (null != list && list.size()>0) {
                 Map<Long,BigDecimal> initialStockMap = getInitialStockMapByMaterialList(list);
                 Map<Long,BigDecimal> currentStockMap = getCurrentStockMapByMaterialList(list);

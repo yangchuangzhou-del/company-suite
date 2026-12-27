@@ -308,7 +308,7 @@
               <a-table-column title="BOM成本" dataIndex="total_cost" width="115"><template slot-scope="t">¥{{ fmt(t, 4) }}</template></a-table-column>
               <a-table-column title="出厂价" dataIndex="factory_cost" width="115"><template slot-scope="t"><b style="color:#15803d">¥{{ fmt(t, 4) }}</b></template></a-table-column>
               <a-table-column title="变更说明" dataIndex="source_file" />
-              <a-table-column title="时间" dataIndex="created_at" width="170" />
+              <a-table-column title="时间" dataIndex="create_time" width="170" />
             </a-table>
           </a-tab-pane>
         </a-tabs>

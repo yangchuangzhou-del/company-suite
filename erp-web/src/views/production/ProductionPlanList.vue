@@ -60,7 +60,7 @@
             <a-tag v-if="t === 'PENDING'" color="blue">待生产</a-tag>
             <a-tag v-else-if="t === 'IN_PROGRESS'" color="orange">生产中</a-tag>
             <a-tag v-else-if="t === 'COMPLETED'" color="green">已完工</a-tag>
-            <a-tag v-else-if="t === 'CANCELLED'" color="default">已取消</a-tag>
+            <a-tag v-else-if="t === 'CANCELLED'">已取消</a-tag>
             <a-tag v-else>{{ t }}</a-tag>
           </span>
           <div slot="applySlot" slot-scope="t, r">
@@ -78,6 +78,8 @@
           </div>
           <span slot="opSlot" slot-scope="t, r">
             <a @click="openDetailDrawer(r.id)">详情</a>
+            <a-divider type="vertical" />
+            <a style="color: #15803d; font-weight: 500;" @click="goOutsourceFromPlan(r)">转委外发料</a>
             <a-divider type="vertical" />
             <a-dropdown>
               <a>状态 <a-icon type="down" /></a>
@@ -207,6 +209,15 @@
     >
       <a-spin :spinning="loadingDetail">
         <div v-if="detailPlan">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+            <div style="font-size: 16px; font-weight: 700; color: #0f172a;">
+              {{ detailPlan.plan_no }} — {{ detailPlan.plan_name }}
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <a-button icon="printer" @click="printPickingList">打印备料清单</a-button>
+              <a-button type="primary" icon="export" @click="goOutsourceFromPlan(detailPlan)">转委外加工单（发料给贴片厂）</a-button>
+            </div>
+          </div>
           <div class="sum-strip">
             <div class="sum-box">
               <div class="s-t">关联 BOM 清单</div>
@@ -253,6 +264,7 @@
 </template>
 
 <script>
+import Vue from 'vue'
 import { bomErrMsg, bomHttp, fmtBomNum } from '@/utils/bomHttp'
 
 export default {
@@ -298,7 +310,7 @@ export default {
         { title: '状态', dataIndex: 'status', width: 95, align: 'center', scopedSlots: { customRender: 'statusSlot' } },
         { title: '关联请购 / 采购进度', key: 'apply', width: 205, scopedSlots: { customRender: 'applySlot' } },
         { title: '创建时间', dataIndex: 'create_time', width: 160 },
-        { title: '操作', key: 'op', width: 185, align: 'center', fixed: 'right', scopedSlots: { customRender: 'opSlot' } }
+        { title: '操作', key: 'op', width: 245, align: 'center', fixed: 'right', scopedSlots: { customRender: 'opSlot' } }
       ],
       matPreviewCols: [
         { title: '序号', key: 'seq', width: 50, align: 'center', customRender: (t, r, i) => i + 1 },
@@ -493,6 +505,82 @@ export default {
           this.loadPlans()
         })
         .catch(e => this.$message.error(bomErrMsg(e, '失效操作失败')))
+    },
+    goOutsourceFromPlan (plan) {
+      if (!plan || !plan.id) return
+      this.detailVisible = false
+      this.$router.push({ path: '/production/outsource_order', query: { planId: String(plan.id) } })
+    },
+    printPickingList () {
+      if (!this.detailPlan) return
+      const p = this.detailPlan
+      const items = (p.items || []).filter(it => it && it.item_scope !== 'EXCLUSIVE')
+      const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      let companyName = '广东明燊智能信息技术有限公司'
+      try {
+        const saved = Vue.ls && Vue.ls.get('cs_erp_po_print_company_v1')
+        if (saved && typeof saved === 'object' && saved.name) companyName = saved.name
+      } catch (e) {}
+      const rowsHtml = items.map((it, idx) => `
+        <tr>
+          <td style="text-align:center;">${idx + 1}</td>
+          <td style="text-align:center;font-weight:700;">${esc(it.shelf_position || '-')}</td>
+          <td>${esc(it.part_name || '-')}</td>
+          <td>${esc(it.spec || '-')}</td>
+          <td>${esc(it.footprint || '-')}</td>
+          <td style="word-break:break-all;max-width:150px;">${esc(it.designator || '-')}</td>
+          <td style="text-align:right;">${esc(it.unit_qty)}</td>
+          <td style="text-align:right;font-weight:700;">${Math.ceil(Number(it.required_qty || 0))}</td>
+          <td style="text-align:center;">${esc(it.unit || 'PCS')}</td>
+          <td style="text-align:center;">□</td>
+        </tr>`).join('')
+      const nowStr = new Date().toLocaleString()
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>生产备料清单 - ${esc(p.plan_no)}</title>
+        <style>
+          body{font-family:"Microsoft YaHei",Arial,sans-serif;padding:20px;color:#111;font-size:12px;}
+          .company-title{text-align:center;font-size:17px;font-weight:700;margin:0 0 4px;letter-spacing:2px;}
+          h2{text-align:center;margin:0 0 12px;font-size:16px;letter-spacing:2px;}
+          .meta{display:flex;flex-wrap:wrap;gap:14px 28px;margin-bottom:12px;padding:8px 12px;border:1px solid #cbd5e1;background:#f8fafc;}
+          table{width:100%;border-collapse:collapse;margin-top:8px;}
+          th,td{border:1px solid #334155;padding:5px 6px;font-size:12px;}
+          th{background:#f1f5f9;}
+          .sign{display:flex;justify-content:space-between;margin-top:26px;font-size:13px;}
+          @media print{.no-print{display:none;}}
+        </style></head><body>
+        <div class="no-print" style="text-align:right;margin-bottom:10px;">
+          <button onclick="window.print()" style="padding:6px 16px;font-size:13px;cursor:pointer;">打印 / 另存为 PDF</button>
+        </div>
+        <div class="company-title">${esc(companyName)}</div>
+        <h2>生产备料清单</h2>
+        <div class="meta">
+          <div><b>生产单号：</b>${esc(p.plan_no)}</div>
+          <div><b>计划名称：</b>${esc(p.plan_name)}</div>
+          <div><b>关联 BOM：</b>${esc(p.bom_name)}</div>
+          <div><b>计划数量：</b>${esc(p.plan_qty)} 套</div>
+          <div><b>物料项数：</b>${items.length} 项</div>
+          <div><b>打印时间：</b>${esc(nowStr)}</div>
+        </div>
+        <table>
+          <thead><tr>
+            <th style="width:36px;">序号</th><th style="width:82px;">仓位货架</th><th>名称</th><th>规格</th><th>封装</th><th>位号</th>
+            <th style="width:60px;">单套用量</th><th style="width:72px;">应备总数</th><th style="width:45px;">单位</th><th style="width:52px;">备料复核</th>
+          </tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <div class="sign">
+          <div>仓管备料人：___________________</div>
+          <div>复核人：___________________</div>
+          <div>领料/接收人：___________________</div>
+        </div>
+      </body></html>`
+      const win = window.open('', '_blank')
+      if (!win) {
+        this.$message.warning('浏览器拦截了打印窗口，请允许弹窗后重试')
+        return
+      }
+      win.document.open()
+      win.document.write(html)
+      win.document.close()
     }
   }
 }

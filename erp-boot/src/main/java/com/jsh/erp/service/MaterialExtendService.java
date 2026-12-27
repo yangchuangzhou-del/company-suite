@@ -5,9 +5,11 @@ import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.toolkit.StringUtils;
 import com.jsh.erp.constants.BusinessConstants;
 import com.jsh.erp.constants.ExceptionConstants;
+import com.jsh.erp.datasource.entities.DepotItemExample;
 import com.jsh.erp.datasource.entities.MaterialExtend;
 import com.jsh.erp.datasource.entities.MaterialExtendExample;
 import com.jsh.erp.datasource.entities.User;
+import com.jsh.erp.datasource.mappers.DepotItemMapper;
 import com.jsh.erp.datasource.mappers.MaterialExtendMapper;
 import com.jsh.erp.datasource.mappers.MaterialExtendMapperEx;
 import com.jsh.erp.datasource.vo.MaterialExtendVo4List;
@@ -34,6 +36,8 @@ public class MaterialExtendService {
     private MaterialExtendMapper materialExtendMapper;
     @Resource
     private MaterialExtendMapperEx materialExtendMapperEx;
+    @Resource
+    private DepotItemMapper depotItemMapper;
     @Resource
     private UserService userService;
     @Resource
@@ -146,6 +150,9 @@ public class MaterialExtendService {
                 if (tempInsertedJson.get("sku")!=null) {
                     materialExtend.setSku(tempInsertedJson.getString("sku"));
                 }
+                if (tempInsertedJson.get("skuImg")!=null) {
+                    materialExtend.setSkuImg(tempInsertedJson.getString("skuImg"));
+                }
                 if (StringUtils.isNotEmpty(tempInsertedJson.getString("purchaseDecimal"))) {
                     materialExtend.setPurchaseDecimal(tempInsertedJson.getBigDecimal("purchaseDecimal"));
                 }
@@ -180,6 +187,9 @@ public class MaterialExtendService {
                 }
                 if (tempUpdatedJson.get("sku")!=null) {
                     materialExtend.setSku(tempUpdatedJson.getString("sku"));
+                }
+                if (tempUpdatedJson.containsKey("skuImg")) {
+                    materialExtend.setSkuImg(tempUpdatedJson.getString("skuImg") == null ? "" : tempUpdatedJson.getString("skuImg"));
                 }
                 if (StringUtils.isNotEmpty(tempUpdatedJson.getString("purchaseDecimal"))) {
                     materialExtend.setPurchaseDecimal(tempUpdatedJson.getBigDecimal("purchaseDecimal"));
@@ -303,6 +313,31 @@ public class MaterialExtendService {
     @Transactional(value = "transactionManager", rollbackFor = Exception.class)
     public int batchDeleteMaterialExtendByIds(String ids, HttpServletRequest request) throws Exception{
         String [] idArray=ids.split(",");
+        for (String idStr : idArray) {
+            if (StringUtil.isEmpty(idStr)) {
+                continue;
+            }
+            Long meId;
+            try {
+                meId = Long.parseLong(idStr.trim());
+            } catch (NumberFormatException ignore) {
+                continue;
+            }
+            DepotItemExample itemExample = new DepotItemExample();
+            itemExample.createCriteria()
+                    .andMaterialExtendIdEqualTo(meId)
+                    .andDeleteFlagNotEqualTo(BusinessConstants.DELETE_FLAG_DELETED);
+            long usedCount = depotItemMapper.countByExample(itemExample);
+            if (usedCount > 0) {
+                MaterialExtend me = materialExtendMapper.selectByPrimaryKey(meId);
+                String label = me == null ? ("ID=" + meId)
+                        : (me.getBarCode() + (StringUtil.isNotEmpty(me.getSku()) ? ("（" + me.getSku() + "）") : ""));
+                throw new BusinessRunTimeException(
+                        ExceptionConstants.MATERIAL_PROPERTY_DELETE_FAILED_CODE,
+                        "SKU条码【" + label + "】已存在出入库业务记录，禁止删除！"
+                );
+            }
+        }
         int result = 0;
         try{
             result = materialExtendMapperEx.batchDeleteMaterialExtendByIds(idArray);

@@ -619,9 +619,12 @@ public class DepotItemService {
                 if (StringUtil.isExist(rowObj.get("depotId"))) {
                     depotItem.setDepotId(rowObj.getLong("depotId"));
                 } else {
+                    boolean allowPendingSalesWithoutDepot = BusinessConstants.SUB_TYPE_SALES.equals(depotHead.getSubType())
+                            && !"1".equals(depotHead.getStatus());
                     if(!BusinessConstants.SUB_TYPE_PURCHASE_APPLY.equals(depotHead.getSubType())
                             && !BusinessConstants.SUB_TYPE_PURCHASE_ORDER.equals(depotHead.getSubType())
-                            && !BusinessConstants.SUB_TYPE_SALES_ORDER.equals(depotHead.getSubType())) {
+                            && !BusinessConstants.SUB_TYPE_SALES_ORDER.equals(depotHead.getSubType())
+                            && !allowPendingSalesWithoutDepot) {
                         throw new BusinessRunTimeException(ExceptionConstants.DEPOT_HEAD_DEPOT_FAILED_CODE,
                                 String.format(ExceptionConstants.DEPOT_HEAD_DEPOT_FAILED_MSG));
                     }
@@ -670,27 +673,36 @@ public class DepotItemService {
                                 String.format(ExceptionConstants.MATERIAL_STOCK_NOT_ENOUGH_MSG, stockMsg));
                     }
                 }
-                //出库时判断库存是否充足
+                //出库时判断库存是否充足（先对 jsh_material_current_stock 加悲观行锁 FOR UPDATE 防止并发超卖）
                 if(BusinessConstants.DEPOTHEAD_TYPE_OUT.equals(depotHead.getType())){
-                    String stockMsg = material.getName() + "-" + barCode;
-                    BigDecimal stock = getCurrentStockByParam(depotItem.getDepotId(),depotItem.getMaterialId());
-                    if(StringUtil.isNotEmpty(depotItem.getSku())) {
-                        //对于sku商品要换个方式计算库存
-                        stock = getSkuStockByParam(depotItem.getDepotId(),depotItem.getMaterialExtendId(),null,null);
-                    }
-                    if(StringUtil.isNotEmpty(depotItem.getBatchNumber())) {
-                        //对于批次商品要换个方式计算库存
-                        stock = getOneBatchNumberStock(depotItem.getDepotId(), barCode, depotItem.getBatchNumber());
-                        stockMsg += "-批号" + depotItem.getBatchNumber();
-                    }
-                    BigDecimal thisRealNumber = depotItem.getBasicNumber()==null?BigDecimal.ZERO:depotItem.getBasicNumber();
-                    if(StringUtil.isNotEmpty(depotItem.getBatchNumber())) {
-                        //对于批次商品，直接使用当前填写的数量
-                        thisRealNumber = depotItem.getOperNumber()==null?BigDecimal.ZERO:depotItem.getOperNumber();
-                    }
-                    if(systemConfigService.getForceApprovalFlag() && "0".equals(depotHead.getStatus())) {
-                        //如果开启强审核，并且没有保存的同时审核，则跳过库存判断
-                    } else {
+                    boolean skipDraftStockCheck = systemConfigService.getForceApprovalFlag() && !"1".equals(depotHead.getStatus());
+                    if (!skipDraftStockCheck) {
+                        String stockMsg = material.getName() + "-" + barCode;
+                        BigDecimal stock = null;
+                        if (depotItem.getDepotId() != null && depotItem.getMaterialId() != null) {
+                            List<MaterialCurrentStock> lockedStocks = materialCurrentStockMapperEx.lockByMaterialAndDepot(
+                                    depotItem.getMaterialId(), depotItem.getDepotId());
+                            if (lockedStocks != null && !lockedStocks.isEmpty() && lockedStocks.get(0).getCurrentNumber() != null) {
+                                stock = lockedStocks.get(0).getCurrentNumber();
+                            }
+                        }
+                        if (stock == null) {
+                            stock = getCurrentStockByParam(depotItem.getDepotId(),depotItem.getMaterialId());
+                        }
+                        if(StringUtil.isNotEmpty(depotItem.getSku())) {
+                            //对于sku商品要换个方式计算库存
+                            stock = getSkuStockByParam(depotItem.getDepotId(),depotItem.getMaterialExtendId(),null,null);
+                        }
+                        if(StringUtil.isNotEmpty(depotItem.getBatchNumber())) {
+                            //对于批次商品要换个方式计算库存
+                            stock = getOneBatchNumberStock(depotItem.getDepotId(), barCode, depotItem.getBatchNumber());
+                            stockMsg += "-批号" + depotItem.getBatchNumber();
+                        }
+                        BigDecimal thisRealNumber = depotItem.getBasicNumber()==null?BigDecimal.ZERO:depotItem.getBasicNumber();
+                        if(StringUtil.isNotEmpty(depotItem.getBatchNumber())) {
+                            //对于批次商品，直接使用当前填写的数量
+                            thisRealNumber = depotItem.getOperNumber()==null?BigDecimal.ZERO:depotItem.getOperNumber();
+                        }
                         if(!systemConfigService.getMinusStockFlag() && stock.compareTo(thisRealNumber)<0){
                             //如果开启出入库管理，并且类型等于采购退货、销售，则跳过
                             if(systemConfigService.getInOutManageFlag() &&
@@ -1170,8 +1182,13 @@ public class DepotItemService {
      */
     @Transactional(value = "transactionManager", rollbackFor = Exception.class)
     public void updateCurrentStock(DepotItem depotItem) throws Exception {
+        if (depotItem == null || depotItem.getMaterialId() == null) {
+            return;
+        }
         BigDecimal currentUnitPrice = materialCurrentStockMapperEx.getCurrentUnitPriceByMId(depotItem.getMaterialId());
-        updateCurrentStockFun(depotItem.getMaterialId(), depotItem.getDepotId(), currentUnitPrice);
+        if (depotItem.getDepotId() != null) {
+            updateCurrentStockFun(depotItem.getMaterialId(), depotItem.getDepotId(), currentUnitPrice);
+        }
         if(depotItem.getAnotherDepotId()!=null){
             updateCurrentStockFun(depotItem.getMaterialId(), depotItem.getAnotherDepotId(), currentUnitPrice);
         }
@@ -1611,7 +1628,17 @@ public class DepotItemService {
             Material material = materialService.getMaterial(depotItem.getMaterialId());
             MaterialExtend materialExtend = materialExtendService.getMaterialExtend(depotItem.getMaterialExtendId());
             String stockMsg = material.getName() + "-" + materialExtend.getBarCode();
-            BigDecimal stock = getCurrentStockByParam(depotItem.getDepotId(),depotItem.getMaterialId());
+            BigDecimal stock = null;
+            if (depotItem.getDepotId() != null && depotItem.getMaterialId() != null) {
+                List<MaterialCurrentStock> lockedStocks = materialCurrentStockMapperEx.lockByMaterialAndDepot(
+                        depotItem.getMaterialId(), depotItem.getDepotId());
+                if (lockedStocks != null && !lockedStocks.isEmpty() && lockedStocks.get(0).getCurrentNumber() != null) {
+                    stock = lockedStocks.get(0).getCurrentNumber();
+                }
+            }
+            if (stock == null) {
+                stock = getCurrentStockByParam(depotItem.getDepotId(),depotItem.getMaterialId());
+            }
             if(StringUtil.isNotEmpty(depotItem.getSku())) {
                 //对于sku商品要换个方式计算库存
                 stock = getSkuStockByParam(depotItem.getDepotId(),depotItem.getMaterialExtendId(),null,null);

@@ -13,13 +13,13 @@
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
-                <a-form-item label="快递单号" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-input placeholder="请扫码或输入快递单号" v-model="queryParam.trackingNo"></a-input>
+                <a-form-item label="请购单号" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                  <a-input placeholder="请输入请购单号" v-model="queryParam.linkApply"></a-input>
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
-                <a-form-item label="采购商品" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-input placeholder="请输入条码、名称、助记码、规格、型号等信息" v-model="queryParam.materialParam"></a-input>
+                <a-form-item label="采购单号" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                  <a-input placeholder="请输入采购单号" v-model="queryParam.linkNumber"></a-input>
                 </a-form-item>
               </a-col>
               <span style="float: left;overflow: hidden;" class="table-page-search-submitButtons">
@@ -35,6 +35,11 @@
             </a-row>
             <template v-if="toggleSearchStatus">
               <a-row :gutter="24">
+                <a-col :md="6" :sm="24">
+                  <a-form-item label="快递单号" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-input placeholder="请扫码或输入快递单号" v-model="queryParam.trackingNo"></a-input>
+                  </a-form-item>
+                </a-col>
                 <a-col :md="6" :sm="24">
                   <a-form-item label="创建时间" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-range-picker
@@ -55,6 +60,7 @@
                         <a-divider style="margin: 4px 0;" />
                         <div class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="initSupplier(0)"><a-icon type="reload" /> 刷新列表</div>
                       </div>
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in supList" :key="index" :value="item.id">
                         {{ item.supplier }}
                       </a-select-option>
@@ -64,6 +70,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="仓库名称" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择仓库" showSearch allow-clear optionFilterProp="children" v-model="queryParam.depotId">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(depot,index) in localDepotList" :key="index" :value="depot.id">
                         {{ depot.depotName }}
                       </a-select-option>
@@ -73,6 +80,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="操作员" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择操作员" showSearch allow-clear optionFilterProp="children" v-model="queryParam.creator">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in userList" :key="index" :value="item.id">
                         {{ item.userName }}
                       </a-select-option>
@@ -80,13 +88,14 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="关联订单" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-input placeholder="请输入关联订单" v-model="queryParam.linkNumber"></a-input>
+                  <a-form-item label="采购商品" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-input placeholder="请输入条码、名称、助记码、规格、型号等信息" v-model="queryParam.materialParam"></a-input>
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
                   <a-form-item label="结算账户" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择结算账户" showSearch allow-clear optionFilterProp="children" v-model="queryParam.accountId">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in accountList" :key="index" :value="item.id">
                         {{ item.name }}
                       </a-select-option>
@@ -96,6 +105,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="本次欠款" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择有无本次欠款" allow-clear v-model="queryParam.hasDebt">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option value="1">有欠款</a-select-option>
                       <a-select-option value="0">无欠款</a-select-option>
                     </a-select>
@@ -104,6 +114,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="最终欠款" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择有无最终欠款" allow-clear v-model="queryParam.hasLastDebt">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option value="1">有欠款</a-select-option>
                       <a-select-option value="0">无欠款</a-select-option>
                     </a-select>
@@ -121,6 +132,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="审核状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择审核状态" allow-clear v-model="queryParam.status">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option value="0">未审核</a-select-option>
                       <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
                       <a-select-option value="1">已审核</a-select-option>
@@ -222,13 +234,13 @@
               </a-popconfirm>
             </span>
             <template slot="customRenderNumber" slot-scope="text, record">
-              <div style="line-height: 1.4;">
+              <div style="line-height: 1.45;">
                 <div style="font-weight: 500; color: #262626;">
-                  {{ text }}
+                  入库：{{ text }}
                   <a-tag v-if="record.hasBackFlag" color="orange" style="margin-left: 4px;">退</a-tag>
                 </div>
-                <div v-if="record.linkNumber" style="font-size: 12px; color: #595959;">订单: {{ record.linkNumber }}</div>
-                <div v-if="record.linkApply" style="font-size: 12px; color: #8c8c8c;">请购: {{ record.linkApply }}</div>
+                <div v-if="record.linkNumber" style="font-size: 12px; color: #595959;">采购：{{ record.linkNumber }}</div>
+                <div v-if="record.linkApply" style="font-size: 12px; color: #8c8c8c;">请购：{{ record.linkApply }}</div>
               </div>
             </template>
             <template slot="customRenderDebt" slot-scope="value, record">
@@ -250,6 +262,19 @@
               <a-tag v-else-if="status == '3'" color="blue">部分入库</a-tag>
               <a-tag v-else-if="status == '9'" color="orange">审核中</a-tag>
             </template>
+            <template slot="customRenderDepot" slot-scope="text, record">
+              <div style="line-height: 1.4;">
+                <div>{{ text || '-' }}</div>
+                <div v-if="record.shelfPositions" style="margin-top: 2px;">
+                  <a-tag
+                    v-for="pos in String(record.shelfPositions).split(',').filter(Boolean)"
+                    :key="pos"
+                    color="blue"
+                    style="margin: 1px 2px 1px 0; font-family: Consolas, monospace; font-size: 11px;"
+                  >{{ pos }}</a-tag>
+                </div>
+              </div>
+            </template>
             <template slot="customRenderTracking" slot-scope="text, record">
               <span v-if="(record.deliveryMethod === 'SELF_DELIVERY' || (!record.trackingNo && record.linkDeliveryMethod === 'SELF_DELIVERY')) && !record.trackingNo">
                 <a-tag color="green">供应商送货上门</a-tag>
@@ -269,6 +294,14 @@
               <a-tag v-if="record.deleteFlag === '1'" color="red">已失效</a-tag>
               <a-tag v-else color="green">有效</a-tag>
             </template>
+            <template slot="customRenderQty" slot-scope="text, record">
+              <div style="line-height: 1.35;">
+                <div style="font-weight: 500;">{{ text != null && text !== '' ? Math.round(Number(text)) : 0 }}</div>
+                <div v-if="record._poOrderedQty > 0" style="font-size: 11px; color: #64748b;">
+                  采购 {{ Math.round(record._poOrderedQty) }}<span v-if="record._poPendingQty > 0" style="color: #ea580c;"> / 剩 {{ Math.round(record._poPendingQty) }}</span>
+                </div>
+              </div>
+            </template>
           </a-table>
         </div>
         <!-- table区域-end -->
@@ -286,8 +319,8 @@
           @cancel="auditModalVisible = false"
           okText="确认提交"
           cancelText="取消"
-          :width="640">
-          <a-form :label-col="{ span: 6 }" :wrapper-col="{ span: 16 }">
+          :width="820">
+          <a-form :label-col="{ span: 4 }" :wrapper-col="{ span: 19 }">
             <a-form-item label="审核结果" :required="true">
               <a-radio-group v-model="auditDecision" buttonStyle="solid">
                 <a-radio-button value="1">审核通过</a-radio-button>
@@ -298,49 +331,74 @@
               <a-textarea v-model="auditRejectReason" :rows="3" :maxLength="500" placeholder="请填写审核不通过原因（必填）" />
             </a-form-item>
             <template v-if="auditDecision === '1'">
-            <a-form-item label="入仓数量" :required="true">
-              <a-spin :spinning="auditItemsLoading">
-                <div v-if="auditItems.length > 0" style="border: 1px solid #f0f0f0; border-radius: 4px; overflow: hidden;">
-                  <div
-                    v-for="it in auditItems"
-                    :key="it.id"
-                    style="display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border-bottom: 1px solid #f5f5f5; gap: 8px;"
-                  >
-                    <div style="flex: 1; min-width: 0;">
-                      <div style="font-weight: 500; color: #262626; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" :title="it.name + (it.standard ? ' ' + it.standard : '')">
-                        {{ it.name }}<span v-if="it.standard" style="color: #8c8c8c; font-weight: 400; margin-left: 4px;">({{ it.standard }})</span>
-                      </div>
-                      <div style="font-size: 12px; color: #8c8c8c;">
-                        计划：{{ it.planQty }} {{ it.unit || '' }}
-                        <span v-if="it.actualQty !== it.planQty" style="color: #fa8c16; margin-left: 6px;">已调整</span>
-                      </div>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
-                      <span style="font-size: 12px; color: #595959;">实收：</span>
-                      <a-input-number
-                        v-model="it.actualQty"
-                        :min="1"
-                        :precision="0"
-                        size="small"
-                        style="width: 96px;"
-                      />
-                    </div>
-                  </div>
-                </div>
-                <span v-else style="color: #8c8c8c;">暂无明细</span>
-              </a-spin>
-            </a-form-item>
             <a-form-item label="入库仓库" :required="true">
               <a-select
                 placeholder="请选择入库仓库"
                 showSearch
                 optionFilterProp="children"
                 v-model="auditDepotId"
+                @change="onAuditDepotChange"
                 style="width: 100%;">
                 <a-select-option v-for="(depot, index) in localDepotList" :key="index" :value="depot.id">
                   {{ depot.depotName }}
                 </a-select-option>
               </a-select>
+            </a-form-item>
+            <a-form-item label="入仓数量" :required="true">
+              <a-spin :spinning="auditItemsLoading">
+                <div v-if="auditItems.length > 0" style="border: 1px solid #f0f0f0; border-radius: 4px; overflow: visible;">
+                  <div
+                    v-for="it in auditItems"
+                    :key="it.id"
+                    style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #f5f5f5; gap: 12px;"
+                  >
+                    <div style="flex: 1; min-width: 180px;">
+                      <div style="font-weight: 500; color: #262626; line-height: 1.4; word-break: break-all;" :title="it.name + (it.standard ? ' ' + it.standard : '')">
+                        {{ it.name }}<span v-if="it.standard && it.standard !== it.name" style="color: #8c8c8c; font-weight: 400; margin-left: 4px;">({{ it.standard }})</span>
+                      </div>
+                      <div style="font-size: 12px; color: #8c8c8c; margin-top: 2px;">
+                        计划：{{ it.planQty }} {{ it.unit || '' }}
+                        <span v-if="it.actualQty !== it.planQty" style="color: #fa8c16; margin-left: 6px;">已调整</span>
+                      </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+                      <span style="font-size: 12px; color: #595959;">实收：</span>
+                      <a-input-number
+                        v-model="it.actualQty"
+                        :min="1"
+                        :precision="0"
+                        size="small"
+                        style="width: 86px;"
+                      />
+                      <span style="font-size: 12px; color: #595959;">货架：</span>
+                      <a-select
+                        v-model="it.shelfPosition"
+                        size="small"
+                        showSearch
+                        allowClear
+                        optionFilterProp="children"
+                        :dropdownMatchSelectWidth="false"
+                        :dropdownStyle="{ minWidth: '260px' }"
+                        :getPopupContainer="trigger => trigger.parentNode"
+                        placeholder="选择货架位"
+                        style="width: 240px;"
+                      >
+                        <div slot="dropdownRender" slot-scope="menu">
+                          <v-nodes :vnodes="menu" />
+                          <a-divider style="margin: 4px 0;" />
+                          <div class="dropdown-btn" style="padding: 4px 8px; cursor: pointer; color: #1890ff;" @mousedown="e => e.preventDefault()" @click="goLocationManage">
+                            <a-icon type="appstore" /> 去货架管理维护
+                          </div>
+                        </div>
+                        <a-select-option v-for="loc in auditDepotLocations" :key="loc.id" :value="loc.location_code">
+                          {{ loc.location_code }}{{ loc.zone ? (' (' + loc.zone + ')') : '' }}
+                        </a-select-option>
+                      </a-select>
+                    </div>
+                  </div>
+                </div>
+                <span v-else style="color: #8c8c8c;">暂无明细</span>
+              </a-spin>
             </a-form-item>
             <a-form-item label="订单预期物流">
               <span v-if="auditRecord && auditRecord.linkDeliveryMethod === 'SELF_DELIVERY'">
@@ -487,6 +545,7 @@
 <script>
   import Vue from 'vue'
   import { getAction, postAction } from '@/api/manage'
+  import { bomHttp } from '@/utils/bomHttp'
   import PurchaseInModal from './modules/PurchaseInModal'
   import PurchaseBackModal from './modules/PurchaseBackModal'
   import BillDetail from './dialog/BillDetail'
@@ -522,6 +581,7 @@
           organId: undefined,
           depotId: undefined,
           creator: undefined,
+          linkApply: "",
           linkNumber: "",
           accountId: undefined,
           hasDebt: undefined,
@@ -547,22 +607,22 @@
           'userName','createTimeStr','updateTimeStr','action'],
         // 默认列
         defColumns: [
-          { title: '入库单号 / 关联单据', dataIndex: 'number', width: 195,
+          { title: '入库 / 采购 / 请购单号', dataIndex: 'number', width: 195,
             scopedSlots: { customRender: 'customRenderNumber' }
           },
-          { title: '状态', dataIndex: 'status', width: 85, align: "center",
+          { title: '状态', dataIndex: 'status', width: 82, align: "center",
             scopedSlots: { customRender: 'customRenderStatus' }
           },
-          { title: '仓库', dataIndex: 'depotName',width:110, ellipsis:true},
-          { title: '物流/快递', dataIndex: 'trackingNo', width: 185, ellipsis: true,
+          { title: '仓库 / 货架', dataIndex: 'depotName', width: 145,
+            scopedSlots: { customRender: 'customRenderDepot' }
+          },
+          { title: '物流/快递', dataIndex: 'trackingNo', width: 155, ellipsis: true,
             scopedSlots: { customRender: 'customRenderTracking' }
           },
-          { title: '供应商', dataIndex: 'organName',width:120, ellipsis:true},
-          { title: '采购商品', dataIndex: 'materialsList',width:220, ellipsis:true},
-          { title: '数量', dataIndex: 'materialCount',width:70,
-            customRender: function (text) {
-              return text != null && text !== '' ? Math.round(Number(text)) : 0
-            }
+          { title: '供应商', dataIndex: 'organName', width: 110, ellipsis: true },
+          { title: '采购商品', dataIndex: 'materialsList', width: 195, ellipsis: true },
+          { title: '数量', dataIndex: 'materialCount', width: 110,
+            scopedSlots: { customRender: 'customRenderQty' }
           },
           { title: '操作员', dataIndex: 'userName',width:85, ellipsis:true},
           { title: '创建时间', dataIndex: 'createTimeStr',width:155},
@@ -600,7 +660,7 @@
           {
             title: '操作',
             dataIndex: 'action',
-            align:"center", width: 265, fixed: 'right',
+            align:"center", width: 225, fixed: 'right',
             scopedSlots: { customRender: 'action' },
           }
         ],
@@ -623,6 +683,7 @@
         auditTrackingDiffRemark: '',
         auditItems: [],
         auditItemsLoading: false,
+        auditDepotLocations: [],
         batchAuditModalVisible: false,
         batchAuditSaving: false,
         batchAuditDecision: '1',
@@ -664,9 +725,9 @@
       }
     },
     created () {
-      if (!Vue.ls.get('CGRK_UI_V10')) {
+      if (!Vue.ls.get('CGRK_UI_V12')) {
         Vue.ls.remove(this.prefixNo)
-        Vue.ls.set('CGRK_UI_V10', 1)
+        Vue.ls.set('CGRK_UI_V12', 1)
         this.initColumnsSetting()
       }
       this.initSystemConfig()
@@ -678,7 +739,30 @@
       this.getDepotByCurrentUser()
       this.loadExpressCompanyOptions()
     },
+    watch: {
+      dataSource: {
+        handler (list) {
+          this.loadPoProgressForInList(list)
+        }
+      }
+    },
     methods: {
+      loadPoProgressForInList (list) {
+        if (!Array.isArray(list) || list.length === 0) return
+        const poNos = list.map(r => r && r.linkNumber).filter(Boolean)
+        if (!poNos.length) return
+        bomHttp.post('/api/erp-v2/purchase-orders/progress-batch', { po_nos: poNos }).then(res => {
+          const prog = (res && res.data && res.data.progress) || {}
+          list.forEach(row => {
+            const p = row && row.linkNumber ? prog[row.linkNumber] : null
+            if (p) {
+              this.$set(row, '_poOrderedQty', Number(p.ordered_qty || 0))
+              this.$set(row, '_poReceivedQty', Number(p.received_qty || 0))
+              this.$set(row, '_poPendingQty', Number(p.pending_qty || 0))
+            }
+          })
+        }).catch(() => {})
+      },
       loadExpressCompanyOptions () {
         getAction('/platformConfig/getInfoByKey', { platformKey: 'express_company_list' }).then(res => {
           if (res && res.code === 200 && res.data && res.data.platformValue) {
@@ -837,6 +921,7 @@
         this.auditTrackingDiffRemark = ''
         this.auditItems = []
         this.auditModalVisible = true
+        this.loadAuditDepotLocations(defaultId)
         if (record && record.id) {
           this.auditItemsLoading = true
           getAction('/depotItem/getDetailList', { headerId: record.id, mpList: '', linkType: 'basic', isReadOnly: '1' })
@@ -848,16 +933,37 @@
                   const qty = Math.max(1, Math.round(Number(r.operNumber || 0)))
                   return {
                     id: r.id,
+                    materialId: r.materialId,
                     name: r.name || r.barCode,
                     standard: r.standard || '',
                     unit: r.unit || '',
                     planQty: qty,
-                    actualQty: qty
+                    actualQty: qty,
+                    shelfPosition: r.position || undefined
                   }
                 })
             })
             .finally(() => { this.auditItemsLoading = false })
         }
+      },
+      loadAuditDepotLocations (depotId) {
+        if (!depotId) {
+          this.auditDepotLocations = []
+          return
+        }
+        bomHttp.get('/api/erp-v2/depot-locations', { params: { depot_id: depotId, enabled: '1' } })
+          .then(r => { this.auditDepotLocations = (r && r.data && r.data.items) || [] })
+          .catch(() => { this.auditDepotLocations = [] })
+      },
+      onAuditDepotChange (depotId) {
+        this.loadAuditDepotLocations(depotId)
+        ;(this.auditItems || []).forEach(it => {
+          this.$set(it, 'shelfPosition', undefined)
+        })
+      },
+      goLocationManage () {
+        this.auditModalVisible = false
+        this.$router.push({ path: '/warehouse/locations' })
       },
       confirmRowAudit () {
         if (!this.auditRecord || !this.auditRecord.id) return
@@ -894,9 +1000,28 @@
           actualTrackingNo: decision === '1' && this.auditDeliveryMethod !== 'SELF_DELIVERY' ? (this.auditActualTrackingNo || '').trim() : '',
           trackingDiffRemark: decision === '1' && this.auditDeliveryMethod !== 'SELF_DELIVERY' && this.isTrackingMismatch ? (this.auditTrackingDiffRemark || '').trim() : '',
           itemQuantities: itemQuantities
-        }).then(res => {
+        }).then(async res => {
           if (res && res.code === 200) {
-            this.$message.success(decision === '4' ? '已标记为审核不通过' : '已审核入库并同步仓库库存与上游采购订单状态')
+            const shelfErrors = []
+            if (decision === '1') {
+              const tasks = (this.auditItems || [])
+                .filter(it => (it.shelfPosition || '').trim() && it.materialId)
+                .map(it => bomHttp.put('/api/erp-v2/materials/' + it.materialId + '/position', {
+                  shelf_position: (it.shelfPosition || '').trim(),
+                  depot_id: this.auditDepotId
+                }).catch(err => {
+                  const detail = (err && err.response && err.response.data && (err.response.data.detail || err.response.data.message)) || '货架绑定失败'
+                  shelfErrors.push(`${it.name}: ${detail}`)
+                }))
+              if (tasks.length > 0) {
+                await Promise.all(tasks)
+              }
+            }
+            if (shelfErrors.length > 0) {
+              this.$message.warning('入库已审核，但部分货架绑定失败：' + shelfErrors.join('；'))
+            } else {
+              this.$message.success(decision === '4' ? '已标记为审核不通过' : '已审核入库并同步仓库库存、货架位与上游采购订单状态')
+            }
             this.auditModalVisible = false
             this.loadData()
           } else {

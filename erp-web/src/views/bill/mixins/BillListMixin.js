@@ -515,14 +515,24 @@ export const BillListMixin = {
       let columnIndex = record.subType === '组装单' || record.subType === '拆卸单'?2:1
       this.$refs.modalForm.materialTable.columns[columnIndex].type = FormTypes.popupJsh
     },
+    _v2OrderKindByPrefixOrSub(val) {
+      const s = String(val || '')
+      if (s === '请购单' || s.indexOf('QGD') === 0) return 'purchase-apply'
+      if (s === '采购订单' || s.indexOf('CGDD') === 0) return 'purchase-order'
+      if (s === '销售订单' || s.indexOf('XSDD') === 0) return 'sale-order'
+      return null
+    },
     myHandleEdit(record) {
       if(record.status === '0' || record.status === '4') {
         this.$refs.modalForm.action = "edit";
         if(this.btnEnableList.indexOf(2)===-1) {
           this.$refs.modalForm.isCanCheck = false
         }
-        //查询单条单据信息
-        findBillDetailByNumber({ number: record.number }).then((res) => {
+        const v2k = this._v2OrderKindByPrefixOrSub(record.subType) || this._v2OrderKindByPrefixOrSub(record.number)
+        const reqP = v2k
+          ? getAction('/api/erp-v2/orders/by-number', { number: record.number })
+          : findBillDetailByNumber({ number: record.number })
+        reqP.then((res) => {
           if (res && res.code === 200) {
             let item = res.data
             this.handleEdit(item)
@@ -913,7 +923,9 @@ export const BillListMixin = {
             mpList : '',
             linkType: linkType
           }
-          getAction('/depotItem/getDetailList', param).then((res) => {
+          const v2k = this._v2OrderKindByPrefixOrSub(info.subType) || this._v2OrderKindByPrefixOrSub(info.number)
+          const itemUrl = v2k ? `/api/erp-v2/orders/${v2k}/items` : '/depotItem/getDetailList'
+          getAction(itemUrl, param).then((res) => {
             if (res.code === 200) {
               let deposit = info.changeAmount - info.finishDeposit
               let transferParam = {
@@ -998,7 +1010,8 @@ export const BillListMixin = {
           linkType: showType,
           isReadOnly: '0'
         }
-        let url = '/depotItem/getDetailList'
+        const v2k = this._v2OrderKindByPrefixOrSub(record.subType) || this._v2OrderKindByPrefixOrSub(record.number)
+        let url = v2k ? `/api/erp-v2/orders/${v2k}/items` : '/depotItem/getDetailList'
         this.requestSubTableData(record, url, params)
       } else {
         this.expandedRowKeys = this.expandedRowKeys.filter(key => key !== record.id)

@@ -22,12 +22,16 @@
       </template>
       <a-spin :spinning="confirmLoading">
         <a-form :form="form" id="depotModal">
+          <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="仓库编码">
+            <a-input placeholder="如 R01 / S01 / F01（将自动作为货架编码前缀）" v-decorator.trim="[ 'depotCode', validatorRules.depotCode]" />
+          </a-form-item>
           <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="仓库名称">
             <a-input placeholder="请输入仓库名称" v-decorator.trim="[ 'name', validatorRules.name]" />
           </a-form-item>
           <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="仓库类型">
             <a-select placeholder="请选择仓库类型" v-decorator="[ 'depotType', { initialValue: 'GENERAL' } ]">
               <a-select-option value="RAW">原材料仓（采购入库/退货、生产领料）</a-select-option>
+              <a-select-option value="SEMI">半成品仓（贴片PCBA/模组半成品入库与组装领料）</a-select-option>
               <a-select-option value="FINISHED">成品仓（完工入库、销售/零售出库）</a-select-option>
               <a-select-option value="PLATFORM">第三方平台仓（仅调拨入库与平台发货）</a-select-option>
               <a-select-option value="GENERAL">通用仓（原材料与成品均可用）</a-select-option>
@@ -87,6 +91,12 @@
         confirmLoading: false,
         form: this.$form.createForm(this),
         validatorRules:{
+          depotCode:{
+            rules: [
+              { required: true, message: '请输入仓库编码（如 R01 / F01）!' },
+              { max: 16, message: '长度不超过 16 个字符', trigger: 'blur' }
+            ]
+          },
           name:{
             rules: [
               { required: true, message: '请输入仓库名称!' },
@@ -109,7 +119,7 @@
         this.visible = true;
         this.$nextTick(() => {
           this.form.setFieldsValue(pick(this.model,
-            'name', 'depotType', 'address', 'warehousing', 'truckage', 'principal', 'sort', 'remark'))
+            'depotCode', 'name', 'depotType', 'address', 'warehousing', 'truckage', 'principal', 'sort', 'remark'))
           autoJumpNextInput('depotModal')
         });
       },

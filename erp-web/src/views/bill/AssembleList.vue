@@ -4,7 +4,6 @@
       <a-card :style="cardStyle" :bordered="false">
         <!-- 查询区域 -->
         <div class="table-page-search-wrapper">
-          <!-- 搜索区域 -->
           <a-form layout="inline" @keyup.enter.native="searchQuery">
             <a-row :gutter="24">
               <a-col :md="6" :sm="24">
@@ -13,8 +12,8 @@
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
-                <a-form-item label="商品信息" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-input placeholder="请输入条码、名称、助记码、规格、型号等信息" v-model="queryParam.materialParam"></a-input>
+                <a-form-item label="成品/子件" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                  <a-input placeholder="请输入条码、名称、规格等" v-model="queryParam.materialParam"></a-input>
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
@@ -45,6 +44,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="仓库名称" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择仓库" showSearch allow-clear optionFilterProp="children" v-model="queryParam.depotId">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(depot,index) in depotList" :value="depot.id" :key="index">
                         {{ depot.depotName }}
                       </a-select-option>
@@ -54,6 +54,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="操作员" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择操作员" showSearch allow-clear optionFilterProp="children" v-model="queryParam.creator">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in userList" :key="index" :value="item.id">
                         {{ item.userName }}
                       </a-select-option>
@@ -63,6 +64,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="审核状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择审核状态" allow-clear v-model="queryParam.status">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option value="0">未审核</a-select-option>
                       <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
                       <a-select-option value="1">已审核</a-select-option>
@@ -80,21 +82,19 @@
           </a-form>
         </div>
         <!-- 操作按钮区域 -->
-        <div class="table-operator"  style="margin-top: 5px">
-          <a-button v-if="btnEnableList.indexOf(1)>-1" @click="myHandleAdd" type="primary" icon="plus">新增</a-button>
+        <div class="table-operator" style="margin-top: 5px">
+          <a-button v-if="btnEnableList.indexOf(1)>-1" @click="myHandleAdd" type="primary" icon="plus">新增组装加工单</a-button>
           <a-button v-if="isShowExcel && btnEnableList.indexOf(3)>-1" icon="download" @click="handleExport">导出</a-button>
           <a-popover trigger="click" placement="right">
             <template slot="content">
               <a-checkbox-group @change="onColChange" v-model="settingDataIndex" :defaultValue="settingDataIndex">
                 <a-row style="width: 500px">
                   <template v-for="(item,index) in defColumns">
-                    <template>
-                      <a-col :span="8">
-                        <a-checkbox :value="item.dataIndex">
-                          <j-ellipsis :value="item.title" :length="10"></j-ellipsis>
-                        </a-checkbox>
-                      </a-col>
-                    </template>
+                    <a-col :span="8" :key="index">
+                      <a-checkbox :value="item.dataIndex">
+                        <j-ellipsis :value="item.title" :length="10"></j-ellipsis>
+                      </a-checkbox>
+                    </a-col>
                   </template>
                 </a-row>
                 <a-row style="padding-top: 10px;">
@@ -106,7 +106,7 @@
             </template>
             <a-button icon="setting">列设置</a-button>
           </a-popover>
-          <a-tooltip placement="left" title="用于将多种商品合并成一个商品，被合并的商品库存减少，合并后的商品库存增加。" slot="action">
+          <a-tooltip placement="left" title="用于仓库内部按 BOM 组装或套装打包：审核后自动扣减子件库存并增加目标成品库存。" slot="action">
             <a-icon v-if="btnEnableList.indexOf(1)>-1" type="question-circle" style="font-size:20px;float:right;" />
           </a-tooltip>
         </div>
@@ -124,7 +124,7 @@
             :scroll="scroll"
             :loading="loading"
             @change="handleTableChange">
-            <span slot="action" slot-scope="text, record">
+            <span slot="action" slot-scope="text, record" style="white-space: nowrap;">
               <a @click="myHandleDetail(record, '组装单', prefixNo)">查看</a>
               <template v-if="(record.status === '0' || record.status === '4') && checkFlag && btnEnableList.indexOf(2)>-1">
                 <a-divider type="vertical" />
@@ -140,11 +140,24 @@
               </template>
               <template v-if="record.status === '0' && btnEnableList.indexOf(1)>-1">
                 <a-divider type="vertical" />
-                <a-popconfirm title="确定失效该单据吗?" @confirm="() => myHandleDelete(record)">
+                <a-popconfirm title="确定失效该组装加工单吗?" @confirm="() => myHandleDelete(record)">
                   <a style="color:#ff4d4f;">失效</a>
                 </a-popconfirm>
               </template>
             </span>
+            <template slot="customRenderDepot" slot-scope="text, record">
+              <div style="line-height: 1.4;">
+                <div>{{ text || '-' }}</div>
+                <div v-if="record.shelfPositions" style="margin-top: 2px;">
+                  <a-tag
+                    v-for="pos in String(record.shelfPositions).split(',').filter(Boolean).slice(0, 3)"
+                    :key="pos"
+                    color="blue"
+                    style="margin: 1px 2px 1px 0; font-family: Consolas, monospace; font-size: 11px;"
+                  >{{ pos }}</a-tag>
+                </div>
+              </div>
+            </template>
             <template slot="customRenderStatus" slot-scope="status, record">
               <a-tag v-if="status == '0'" color="red">未审核</a-tag>
               <a-tag v-if="status == '1'" color="green">已审核</a-tag>
@@ -156,7 +169,6 @@
           </a-table>
         </div>
         <!-- table区域-end -->
-        <!-- 表单区域 -->
         <assemble-modal ref="modalForm" @ok="modalFormOk" @close="modalFormClose"></assemble-modal>
         <bill-detail ref="modalDetail" @ok="modalFormOk" @close="modalFormClose"></bill-detail>
         <bill-excel-iframe ref="billExcelIframe" @ok="modalFormOk" @close="modalFormClose"></bill-excel-iframe>
@@ -164,8 +176,8 @@
     </a-col>
   </a-row>
 </template>
-<!--power by ji sheng hua-->
 <script>
+  import Vue from 'vue'
   import AssembleModal from './modules/AssembleModal'
   import BillDetail from './dialog/BillDetail'
   import BillExcelIframe from '@/components/tools/BillExcelIframe'
@@ -185,7 +197,6 @@
     },
     data () {
       return {
-        // 查询条件
         queryParam: {
           number: "",
           materialParam: "",
@@ -194,36 +205,34 @@
           depotId: undefined,
           creator: undefined,
           status: undefined,
+          dateField: 'createTime',
           remark: ""
         },
         prefixNo: 'ZZD',
         urlPath: '/bill/assemble',
-        labelCol: {
-          span: 5
-        },
-        wrapperCol: {
-          span: 18,
-          offset: 1
-        },
-        // 默认索引
-        defDataIndex:['action','number','materialsList','operTimeStr','userName','materialCount','totalPrice','status'],
-        // 默认列
+        labelCol: { span: 5 },
+        wrapperCol: { span: 18, offset: 1 },
+        defDataIndex:['number','status','depotName','materialsList','materialCount','userName','createTimeStr','remark','action'],
         defColumns: [
+          { title: '组装单号', dataIndex: 'number', width: 170 },
+          { title: '状态', dataIndex: 'status', width: 85, align: 'center',
+            scopedSlots: { customRender: 'customRenderStatus' }
+          },
+          { title: '仓库 / 货架', dataIndex: 'depotName', width: 165,
+            scopedSlots: { customRender: 'customRenderDepot' }
+          },
+          { title: '组装成品与子件', dataIndex: 'materialsList', width: 250, ellipsis: true },
+          { title: '涉及件数', dataIndex: 'materialCount', width: 85, align: 'right',
+            customRender: t => (t != null && t !== '' ? Math.round(Number(t)) : 0)
+          },
+          { title: '操作员', dataIndex: 'userName', width: 85, ellipsis: true },
+          { title: '创建时间', dataIndex: 'createTimeStr', width: 155 },
+          { title: '备注', dataIndex: 'remark', width: 180, ellipsis: true },
           {
             title: '操作',
             dataIndex: 'action',
-            align:"center", width: 150,
+            align: 'center', width: 195, fixed: 'right',
             scopedSlots: { customRender: 'action' },
-          },
-          { title: '组装单号', dataIndex: 'number',width:160},
-          { title: '商品信息', dataIndex: 'materialsList',width:220, ellipsis:true},
-          { title: '创建时间', dataIndex: 'operTimeStr',width:145},
-          { title: '操作员', dataIndex: 'userName',width:80, ellipsis:true},
-          { title: '数量', dataIndex: 'materialCount',width:60},
-          { title: '金额合计', dataIndex: 'totalPrice',width:80},
-          { title: '备注', dataIndex: 'remark',width:200},
-          { title: '状态', dataIndex: 'status', width: 80, align: "center",
-            scopedSlots: { customRender: 'customRenderStatus' }
           }
         ],
         url: {
@@ -234,14 +243,15 @@
         }
       }
     },
-    computed: {
-    },
     created() {
+      if (!Vue.ls.get('ZZD_UI_V2')) {
+        Vue.ls.remove(this.prefixNo)
+        Vue.ls.set('ZZD_UI_V2', 1)
+        this.initColumnsSetting()
+      }
       this.initSystemConfig()
       this.getDepotData()
       this.initUser()
-    },
-    methods: {
     }
   }
 </script>

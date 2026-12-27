@@ -11,7 +11,7 @@ NEW_FILE_CODE
     cancelText="取消">
     <a-spin :spinning="confirmLoading">
       <a-form :form="form">
-        <a-form-item label="单据编号" :labelCol="{span: 5}" :wrapperCol="{span: 18}">
+        <a-form-item label="业务单号" :labelCol="{span: 5}" :wrapperCol="{span: 18}">
           <a-input v-decorator="['number']" :readOnly="true" />
         </a-form-item>
         <a-form-item label="备注" :labelCol="{span: 5}" :wrapperCol="{span: 18}">

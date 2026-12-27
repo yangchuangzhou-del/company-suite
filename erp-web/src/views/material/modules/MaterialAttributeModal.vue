@@ -10,13 +10,14 @@
       :wrapClassName="wrapClassNameInfo()"
       :mask="isDesktop()"
       :maskClosable="false"
+      :zIndex="1150"
       @ok="handleOk"
       @cancel="handleCancel"
       cancelText="取消"
       okText="保存"
       style="top:100px;height: 60%;">
-      <template slot="footer">
-        <a-button key="back" v-if="isReadOnly" @click="handleCancel">
+      <template slot="footer" v-if="isReadOnly">
+        <a-button key="back" @click="handleCancel">
           取消
         </a-button>
       </template>
@@ -145,13 +146,13 @@
             }
             obj.then((res)=>{
               if(res.code === 200){
-                that.$emit('ok');
+                that.$emit('ok', formData);
+                that.close();
               }else{
-                that.$message.warning(res.data.message);
+                that.$message.warning((res.data && res.data.message) || res.data || '保存失败');
               }
             }).finally(() => {
               that.confirmLoading = false;
-              that.close();
             })
           }
         })

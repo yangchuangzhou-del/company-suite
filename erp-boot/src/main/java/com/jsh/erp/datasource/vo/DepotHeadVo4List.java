@@ -19,6 +19,8 @@ public class DepotHeadVo4List extends DepotHead{
 
     private String depotName;
 
+    private String shelfPositions;
+
     private String linkDeliveryMethod;
 
     private String linkExpressCompany;
@@ -314,6 +316,14 @@ public class DepotHeadVo4List extends DepotHead{
 
     public void setDepotName(String depotName) {
         this.depotName = depotName;
+    }
+
+    public String getShelfPositions() {
+        return shelfPositions;
+    }
+
+    public void setShelfPositions(String shelfPositions) {
+        this.shelfPositions = shelfPositions;
     }
 
     public String getLinkDeliveryMethod() {

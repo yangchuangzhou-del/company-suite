@@ -7,6 +7,7 @@
     <result column="bar_code" jdbcType="VARCHAR" property="barCode" />
     <result column="commodity_unit" jdbcType="VARCHAR" property="commodityUnit" />
     <result column="sku" jdbcType="VARCHAR" property="sku" />
+    <result column="sku_img" jdbcType="VARCHAR" property="skuImg" />
     <result column="purchase_decimal" jdbcType="DECIMAL" property="purchaseDecimal" />
     <result column="commodity_decimal" jdbcType="DECIMAL" property="commodityDecimal" />
     <result column="wholesale_decimal" jdbcType="DECIMAL" property="wholesaleDecimal" />
@@ -78,7 +79,7 @@
     </where>
   </sql>
   <sql id="Base_Column_List">
-    id, material_id, bar_code, commodity_unit, sku, purchase_decimal, commodity_decimal, 
+    id, material_id, bar_code, commodity_unit, sku, sku_img, purchase_decimal, commodity_decimal, 
     wholesale_decimal, low_decimal, default_flag, create_time, create_serial, update_serial, 
     update_time, tenant_id, delete_Flag
   </sql>
@@ -144,6 +145,9 @@
       <if test="sku != null">
         sku,
       </if>
+      <if test="skuImg != null">
+        sku_img,
+      </if>
       <if test="purchaseDecimal != null">
         purchase_decimal,
       </if>
@@ -193,6 +197,9 @@
       </if>
       <if test="sku != null">
         #{sku,jdbcType=VARCHAR},
+      </if>
+      <if test="skuImg != null">
+        #{skuImg,jdbcType=VARCHAR},
       </if>
       <if test="purchaseDecimal != null">
         #{purchaseDecimal,jdbcType=DECIMAL},
@@ -327,6 +334,9 @@
       </if>
       <if test="sku != null">
         sku = #{sku,jdbcType=VARCHAR},
+      </if>
+      <if test="skuImg != null">
+        sku_img = #{skuImg,jdbcType=VARCHAR},
       </if>
       <if test="purchaseDecimal != null">
         purchase_decimal = #{purchaseDecimal,jdbcType=DECIMAL},

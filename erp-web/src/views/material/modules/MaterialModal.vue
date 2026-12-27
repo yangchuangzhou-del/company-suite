@@ -36,8 +36,8 @@
               </a-col>
               <a-col :md="6" :sm="24">
                 <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单位">
-                  <a-row class="form-row" :gutter="24">
-                    <a-col :lg="15" :md="15" :sm="24" style="padding:0px 0px 0px 12px;">
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <div style="flex:1; min-width:0;">
                       <a-select
                         v-if="!unitChecked"
                         placeholder="请选择单位"
@@ -80,11 +80,9 @@
                           {{ item.name }}
                         </a-select-option>
                       </a-select>
-                    </a-col>
-                    <a-col :lg="9" :md="9" :sm="24" style="padding:0px; text-align:center">
-                      <a-checkbox :checked="unitChecked" @change="unitOnChange">多单位</a-checkbox>
-                    </a-col>
-                  </a-row>
+                    </div>
+                    <a-checkbox style="white-space:nowrap; flex-shrink:0;" :checked="unitChecked" @change="unitOnChange">多单位</a-checkbox>
+                  </div>
                 </a-form-item>
               </a-col>
             </a-row>
@@ -116,13 +114,6 @@
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="颜色">
-                  <a-input placeholder="请输入颜色" v-decorator.trim="[ 'color' ]" />
-                </a-form-item>
-              </a-col>
-            </a-row>
-            <a-row class="form-row" :gutter="24">
-              <a-col :md="6" :sm="24">
                 <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="默认供应商">
                   <a-select
                     placeholder="请选择默认供应商"
@@ -138,23 +129,30 @@
                   </a-select>
                 </a-form-item>
               </a-col>
+            </a-row>
+            <a-row class="form-row" :gutter="24">
               <a-col :md="6" :sm="24">
                 <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="多属性">
-                  <a-tooltip title="多属性商品仅支持单个单位，请勿勾选多单位">
+                  <a-tooltip title="多属性商品仅支持单个单位，请勿勾选多单位；颜色、尺寸等变体维度均在此维护">
                     <a-select
                       mode="multiple"
                       v-decorator="[ 'manySku' ]"
                       showSearch
                       optionFilterProp="children"
-                      placeholder="请选择多属性（可多选）"
+                      placeholder="请选择多属性（可多选，最多3项）"
                       @change="onManySkuChange"
                       :disabled="attributeStatus"
                     >
                       <div slot="dropdownRender" slot-scope="menu">
                         <v-nodes :vnodes="menu" />
                         <a-divider style="margin: 4px 0;" />
-                        <div style="padding: 4px 8px; cursor: pointer;" @mousedown="e => e.preventDefault()" @click="initMaterialAttribute">
-                          刷新属性列表 <a-icon type="reload" />
+                        <div style="display:flex; justify-content:space-between; align-items:center; padding: 4px 8px;" @mousedown="e => e.preventDefault()">
+                          <a style="color:#1890ff; cursor:pointer;" @click="openQuickAddAttribute">
+                            <a-icon type="plus" /> 快速新增属性
+                          </a>
+                          <a style="color:#64748b; cursor:pointer;" @click="initMaterialAttribute">
+                            <a-icon type="reload" /> 刷新
+                          </a>
                         </div>
                       </div>
                       <a-select-option v-for="(item,index) in materialAttributeList" :key="index" :value="item.value" :disabled="item.disabled">
@@ -168,6 +166,14 @@
                 <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" :label="skuOneTitle">
                   <a-select mode="multiple" v-decorator="[ 'skuOne' ]" showSearch optionFilterProp="children"
                     placeholder="请选择（可多选）" @select="onSkuChange" @deselect="onSkuOneDeSelect">
+                    <div slot="dropdownRender" slot-scope="menu">
+                      <v-nodes :vnodes="menu" />
+                      <a-divider style="margin: 4px 0;" />
+                      <div style="display:flex; padding: 4px 8px; gap: 4px;" @mousedown="e => e.preventDefault()">
+                        <a-input size="small" v-model="quickSkuValue.skuOne" placeholder="补充新属性值" @pressEnter="quickAppendSkuValue(0)" />
+                        <a-button size="small" type="primary" @click="quickAppendSkuValue(0)">添加</a-button>
+                      </div>
+                    </div>
                     <a-select-option v-for="(item,index) in skuOneList" :key="index" :value="item.value">
                       {{ item.name }}
                     </a-select-option>
@@ -178,6 +184,14 @@
                 <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" :label="skuTwoTitle">
                   <a-select mode="multiple" v-decorator="[ 'skuTwo' ]" showSearch optionFilterProp="children"
                     placeholder="请选择（可多选）" @select="onSkuChange" @deselect="onSkuTwoDeSelect">
+                    <div slot="dropdownRender" slot-scope="menu">
+                      <v-nodes :vnodes="menu" />
+                      <a-divider style="margin: 4px 0;" />
+                      <div style="display:flex; padding: 4px 8px; gap: 4px;" @mousedown="e => e.preventDefault()">
+                        <a-input size="small" v-model="quickSkuValue.skuTwo" placeholder="补充新属性值" @pressEnter="quickAppendSkuValue(1)" />
+                        <a-button size="small" type="primary" @click="quickAppendSkuValue(1)">添加</a-button>
+                      </div>
+                    </div>
                     <a-select-option v-for="(item,index) in skuTwoList" :key="index" :value="item.value">
                       {{ item.name }}
                     </a-select-option>
@@ -188,6 +202,14 @@
                 <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" :label="skuThreeTitle">
                   <a-select mode="multiple" v-decorator="[ 'skuThree' ]" showSearch optionFilterProp="children"
                     placeholder="请选择（可多选）" @select="onSkuChange" @deselect="onSkuThreeDeSelect">
+                    <div slot="dropdownRender" slot-scope="menu">
+                      <v-nodes :vnodes="menu" />
+                      <a-divider style="margin: 4px 0;" />
+                      <div style="display:flex; padding: 4px 8px; gap: 4px;" @mousedown="e => e.preventDefault()">
+                        <a-input size="small" v-model="quickSkuValue.skuThree" placeholder="补充新属性值" @pressEnter="quickAppendSkuValue(2)" />
+                        <a-button size="small" type="primary" @click="quickAppendSkuValue(2)">添加</a-button>
+                      </div>
+                    </div>
                     <a-select-option v-for="(item,index) in skuThreeList" :key="index" :value="item.value">
                       {{ item.name }}
                     </a-select-option>
@@ -216,6 +238,28 @@
                   <a-button style="margin-left: 8px" @click="batchSetPrice('commodity')">零售价-批量</a-button>
                   <a-button style="margin-left: 8px" @click="batchSetPrice('low')">最低售价-批量</a-button>
                 </template>
+                <template v-slot:skuImgSlot="props">
+                  <div style="display:flex; align-items:center; justify-content:center; gap:6px;">
+                    <a-popover v-if="props.value" placement="right" trigger="hover">
+                      <template slot="content">
+                        <img :src="getSkuImgUrl(props.value)" style="max-width:260px; max-height:260px; border-radius:4px;" />
+                      </template>
+                      <img :src="getSkuImgUrl(props.value)" style="width:28px; height:28px; object-fit:cover; border-radius:4px; border:1px solid #e2e8f0; cursor:pointer;" />
+                    </a-popover>
+                    <a-upload
+                      name="file"
+                      :action="skuUploadAction"
+                      :headers="skuUploadHeaders"
+                      :data="{ biz: 'material' }"
+                      :showUploadList="false"
+                      :beforeUpload="beforeSkuImgUpload"
+                      @change="info => onSkuImgUploadChange(info, props)"
+                    >
+                      <a style="font-size:12px;">{{ props.value ? '换图' : '上传' }}</a>
+                    </a-upload>
+                    <a v-if="props.value" style="font-size:12px; color:#ff4d4f;" @click="props.handleChange('')">删</a>
+                  </div>
+                </template>
               </j-editable-table>
               <batch-set-price-modal ref="priceModalForm" @ok="batchSetPriceModalFormOk"></batch-set-price-modal>
             </div>
@@ -228,13 +272,55 @@
             </a-row>
           </a-tab-pane>
           <a-tab-pane key="2" tab="库存数量" forceRender>
+            <div v-if="model && model.id" style="margin-bottom: 14px; padding: 12px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;">
+                <span style="font-weight: 600; color: #1e293b;">当前实时库存分布（商品ID: #{{ model.id }}）</span>
+                <span style="font-size: 13px; color: #475569;">全仓合计实时库存：<b style="color:#1890ff; font-size:15px;">{{ Math.round(Number(liveStockBreakdown.total_stock || 0)) }}</b></span>
+              </div>
+              <a-row :gutter="12">
+                <a-col :span="8">
+                  <div style="font-size:12px; color:#64748b; margin-bottom:4px;">按仓库分布</div>
+                  <div v-if="(liveStockBreakdown.by_depot || []).filter(d => Number(d.current_number || 0) !== 0).length">
+                    <div v-for="d in liveStockBreakdown.by_depot.filter(x => Number(x.current_number || 0) !== 0)" :key="d.depot_id" style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed #e2e8f0; font-size:12px;">
+                      <span>{{ d.depot_name }}</span>
+                      <b style="color:#16a34a;">{{ Math.round(Number(d.current_number || 0)) }}</b>
+                    </div>
+                  </div>
+                  <div v-else style="font-size:12px; color:#94a3b8;">暂无各仓实时库存</div>
+                </a-col>
+                <a-col :span="8">
+                  <div style="font-size:12px; color:#64748b; margin-bottom:4px;">按货架分布</div>
+                  <div v-if="(liveStockBreakdown.by_shelf || []).length">
+                    <div v-for="s in liveStockBreakdown.by_shelf" :key="s.id" style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed #e2e8f0; font-size:12px;">
+                      <span>
+                        <a-tag color="blue" style="margin-right:4px; font-family:Consolas,monospace; font-size:11px;">{{ s.location_code }}</a-tag>
+                        <span style="color:#64748b;">{{ s.depot_name }}</span>
+                      </span>
+                      <b>{{ Math.round(Number(s.qty || 0)) }}</b>
+                    </div>
+                  </div>
+                  <div v-else style="font-size:12px; color:#94a3b8;">暂未登记分货架明细</div>
+                </a-col>
+                <a-col :span="8">
+                  <div style="font-size:12px; color:#64748b; margin-bottom:4px;">按 SKU 分布</div>
+                  <div v-if="(liveStockBreakdown.by_sku || []).length">
+                    <div v-for="sk in liveStockBreakdown.by_sku" :key="sk.me_id" style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed #e2e8f0; font-size:12px;">
+                      <span>{{ sk.bar_code }}<span v-if="sk.sku" style="color:#64748b; margin-left:4px;">({{ sk.sku }})</span></span>
+                      <b>{{ Math.round(Number(sk.sku_stock || 0)) }}</b>
+                    </div>
+                  </div>
+                  <div v-else style="font-size:12px; color:#94a3b8;">-</div>
+                </a-col>
+              </a-row>
+            </div>
+            <div style="font-size:12px; color:#64748b; margin-bottom:6px;">期初库存与安全库存设置（入库业务请走「入库记录」或「采购入库」）</div>
             <j-editable-table
               ref="editableDepotTable"
               :loading="depotTable.loading"
               :columns="depotTable.columns"
               :dataSource="depotTable.dataSource"
               :minWidth="800"
-              :maxHeight="320"
+              :maxHeight="240"
               :rowNumber="true"
               :rowSelection="false"
               :actionButton="false"
@@ -244,14 +330,14 @@
             <a-row class="form-row" :gutter="24" style="padding-top:20px">
               <a-col :lg="18" :md="18" :sm="24">
                 <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 3 }}" :wrapperCol="{xs: { span: 24 },sm: { span: 20 }}" label="图片信息">
-                  <j-image-upload v-model="fileList" bizPath="material" text="上传" isMultiple></j-image-upload>
+                  <j-image-upload v-model="fileList" bizPath="material" text="上传" isMultiple :maxCount="10"></j-image-upload>
                 </a-form-item>
               </a-col>
             </a-row>
             <a-row class="form-row" :gutter="24">
               <a-col :lg="18" :md="18" :sm="24">
                 <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 3 }}" :wrapperCol="{xs: { span: 24 },sm: { span: 20 }}" label="上传提示">
-                  图片最多4张，且单张大小不超过1M
+                  图片最多10张，且单张大小不超过10M
                 </a-form-item>
               </a-col>
             </a-row>
@@ -260,11 +346,13 @@
       </a-form>
     </a-spin>
     <unit-modal ref="unitModalForm" @ok="unitModalFormOk"></unit-modal>
+    <material-attribute-modal ref="attrModalForm" @ok="attrModalFormOk"></material-attribute-modal>
   </j-modal>
 </template>
 <script>
   import pick from 'lodash.pick'
   import BatchSetPriceModal from './BatchSetPriceModal'
+  import MaterialAttributeModal from './MaterialAttributeModal'
   import UnitModal from '../../system/modules/UnitModal'
   import JEditableTable from '@/components/jeecg/JEditableTable'
   import { FormTypes, getRefPromise, VALIDATE_NO_PASSED, validateFormAndTables } from '@/utils/JEditableTableUtil'
@@ -278,7 +366,9 @@
     queryMaterialCategoryTreeList
   } from '@/api/api'
   import { autoJumpNextInput, removeByVal, addBigNumbers } from '@/utils/util'
-  import { getAction, postAction, httpAction } from '@/api/manage'
+  import { getAction, postAction, httpAction, getFileAccessHttpUrl } from '@/api/manage'
+  import { ACCESS_TOKEN } from '@/store/mutation-types'
+  import { bomHttp } from '@/utils/bomHttp'
   import JImageUpload from '@/components/jeecg/JImageUpload'
   import Vue from 'vue'
 
@@ -286,6 +376,7 @@
     name: 'MaterialModal',
     components: {
       BatchSetPriceModal,
+      MaterialAttributeModal,
       UnitModal,
       JImageUpload,
       JEditableTable,
@@ -321,6 +412,10 @@
         skuOneList: [],
         skuTwoList: [],
         skuThreeList: [],
+        quickSkuValue: { skuOne: '', skuTwo: '', skuThree: '' },
+        skuUploadAction: window._CONFIG['domianURL'] + '/systemConfig/upload',
+        skuUploadHeaders: {},
+        liveStockBreakdown: { total_stock: 0, by_depot: [], by_shelf: [], by_sku: [] },
         meOldDataSource: [],
         manySkuSelected: 0,
         model: {},
@@ -345,19 +440,22 @@
               validateRules: [{ required: true, message: '${title}不能为空' }]
             },
             {
-              title: '多属性', key: 'sku', width: '24%', type: FormTypes.input, defaultValue: '', readonly: true, placeholder: '请输入${title}'
+              title: '多属性', key: 'sku', width: '18%', type: FormTypes.input, defaultValue: '', readonly: true, placeholder: '请输入${title}'
             },
             {
-              title: '成本价', key: 'purchaseDecimal', width: '12%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
+              title: 'SKU图片', key: 'skuImg', width: '12%', type: FormTypes.slot, slotName: 'skuImgSlot', defaultValue: ''
             },
             {
-              title: '销售价', key: 'wholesaleDecimal', width: '12%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
+              title: '成本价', key: 'purchaseDecimal', width: '11%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
             },
             {
-              title: '零售价', key: 'commodityDecimal', width: '12%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
+              title: '销售价', key: 'wholesaleDecimal', width: '11%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
             },
             {
-              title: '最低售价', key: 'lowDecimal', width: '12%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
+              title: '零售价', key: 'commodityDecimal', width: '11%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
+            },
+            {
+              title: '最低售价', key: 'lowDecimal', width: '11%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
             }
           ]
         },
@@ -418,6 +516,7 @@
     created () {
       const realScreenWidth = window.screen.width
       this.width = realScreenWidth < 1500 ? '1150px' : '1300px'
+      this.skuUploadHeaders = { 'X-Access-Token': Vue.ls.get(ACCESS_TOKEN) }
     },
     mounted() {
       document.getElementById(this.prefixNo).addEventListener('keydown', this.handleOkKey)
@@ -472,7 +571,7 @@
         this.$nextTick(() => {
           this.form.setFieldsValue(pick(
             this.model,
-            'name', 'standard', 'unit', 'unitId', 'model', 'color', 'brand',
+            'name', 'standard', 'unit', 'unitId', 'model', 'brand',
             'categoryId', 'materialType', 'defaultSupplierId', 'remark', 'manySku', 'skuOne', 'skuTwo', 'skuThree'
           ))
           autoJumpNextInput('materialHeadModal')
@@ -492,9 +591,11 @@
           }
           this.requestMeTableData(this.url.materialsExtendList, { materialId: this.model.id }, this.meTable)
           this.requestDepotTableData(this.url.depotWithStock, { mId: this.model.id }, this.depotTable)
+          this.loadLiveStockBreakdown(this.model.id)
         } else {
           this.attributeStatus = false
           this.meTable.columns[2].readonly = true
+          this.liveStockBreakdown = { total_stock: 0, by_depot: [], by_shelf: [], by_sku: [] }
           this.requestDepotTableData(this.url.depotWithStock, { mId: 0 }, this.depotTable)
         }
       },
@@ -663,8 +764,8 @@
             }
             if (this.fileList && this.fileList.length > 0) {
               formData.imgName = this.fileList
-              if (this.fileList.split(',').length > 4) {
-                this.$message.warning('抱歉，商品图片不能超过4张！')
+              if (this.fileList.split(',').length > 10) {
+                this.$message.warning('抱歉，商品图片不能超过10张！')
                 return
               }
             } else {
@@ -818,6 +919,7 @@
                   barCode: old.barCode,
                   commodityUnit: unit,
                   sku,
+                  skuImg: old.skuImg || '',
                   purchaseDecimal: old.purchaseDecimal,
                   commodityDecimal: old.commodityDecimal,
                   wholesaleDecimal: old.wholesaleDecimal,
@@ -825,7 +927,7 @@
                 }
               }
               k += 1
-              return { barCode: addBigNumbers(maxBarCode, k), commodityUnit: unit, sku }
+              return { barCode: addBigNumbers(maxBarCode, k), commodityUnit: unit, sku, skuImg: '' }
             })
           }
         })
@@ -894,8 +996,62 @@
         }))
       },
       initMaterialAttribute() {
-        getMaterialAttributeNameList().then((res) => {
-          if (res) this.materialAttributeList = res
+        return getMaterialAttributeNameList().then((res) => {
+          if (res) {
+            const cur = this.form.getFieldValue('manySku') || []
+            this.materialAttributeList = res.map(item => ({
+              ...item,
+              disabled: cur.length >= 3 && cur.indexOf(item.value) === -1
+            }))
+          }
+          return this.materialAttributeList
+        })
+      },
+      openQuickAddAttribute() {
+        this.$refs.attrModalForm.add()
+        this.$refs.attrModalForm.title = '快速新增多属性'
+        this.$refs.attrModalForm.isReadOnly = false
+      },
+      attrModalFormOk(createdData) {
+        const createdName = createdData && createdData.attributeName ? String(createdData.attributeName).trim() : ''
+        this.initMaterialAttribute().then((list) => {
+          if (!createdName || !Array.isArray(list)) return
+          const matched = list.find(item => item.name === createdName)
+          if (!matched) return
+          const cur = Array.isArray(this.form.getFieldValue('manySku')) ? [...this.form.getFieldValue('manySku')] : []
+          if (!this.attributeStatus && cur.length < 3 && cur.indexOf(matched.value) === -1) {
+            cur.push(matched.value)
+            this.form.setFieldsValue({ manySku: cur })
+            this.onManySkuChange(cur)
+          }
+          this.$message.success(`已新增并加载属性「${createdName}」`)
+        })
+      },
+      quickAppendSkuValue(slotIdx) {
+        const fieldKeys = ['skuOne', 'skuTwo', 'skuThree']
+        const listKeys = ['skuOneList', 'skuTwoList', 'skuThreeList']
+        const fieldKey = fieldKeys[slotIdx]
+        const listKey = listKeys[slotIdx]
+        const rawVal = (this.quickSkuValue[fieldKey] || '').trim()
+        if (!rawVal) return
+        const manySku = this.form.getFieldValue('manySku') || []
+        const attrId = manySku[slotIdx]
+        if (!attrId) return
+        postAction('/materialAttribute/appendValue', { id: Number(attrId), value: rawVal }).then((res) => {
+          if (res && res.code === 200) {
+            const rows = (res.data && res.data.rows) || []
+            this[listKey] = rows
+            this.quickSkuValue[fieldKey] = ''
+            const curSelected = Array.isArray(this.form.getFieldValue(fieldKey)) ? [...this.form.getFieldValue(fieldKey)] : []
+            if (curSelected.indexOf(rawVal) === -1) {
+              curSelected.push(rawVal)
+              this.form.setFieldsValue({ [fieldKey]: curSelected })
+              this.onSkuChange()
+            }
+            this.$message.success(`已补充属性值「${rawVal}」`)
+          } else {
+            this.$message.warning((res && res.data && res.data.message) || '补充属性值失败')
+          }
         })
       },
       handleNameChange(e) {
@@ -958,6 +1114,42 @@
       },
       unitModalFormOk() {
         this.loadUnitListData()
+      },
+      async loadLiveStockBreakdown(materialId) {
+        try {
+          const res = await bomHttp.get(`/api/erp-v2/materials/${materialId}/stock-breakdown`)
+          this.liveStockBreakdown = (res && res.data) || { total_stock: 0, by_depot: [], by_shelf: [], by_sku: [] }
+        } catch (e) {
+          this.liveStockBreakdown = { total_stock: 0, by_depot: [], by_shelf: [], by_sku: [] }
+        }
+      },
+      getSkuImgUrl(path) {
+        if (!path) return ''
+        return getFileAccessHttpUrl('systemConfig/static/' + String(path).split(',')[0])
+      },
+      beforeSkuImgUpload(file) {
+        if (!file || !file.type || file.type.indexOf('image') < 0) {
+          this.$message.warning('请上传图片文件')
+          return false
+        }
+        if (file.size > 10 * 1024 * 1024) {
+          this.$message.warning('SKU图片大小不能超过10M')
+          return false
+        }
+        return true
+      },
+      onSkuImgUploadChange(info, slotProps) {
+        if (info && info.file && info.file.status === 'done') {
+          const resp = info.file.response
+          if (resp && resp.code === 200 && resp.data) {
+            slotProps.handleChange(resp.data)
+            this.$message.success('SKU图片上传成功')
+          } else {
+            this.$message.warning((resp && resp.data) || 'SKU图片上传失败')
+          }
+        } else if (info && info.file && info.file.status === 'error') {
+          this.$message.error('SKU图片上传异常')
+        }
       }
     }
   }

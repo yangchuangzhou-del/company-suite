@@ -45,6 +45,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="操作员" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择操作员" showSearch allow-clear optionFilterProp="children" v-model="queryParam.creator">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in userList" :key="index" :value="item.id">
                         {{ item.userName }}
                       </a-select-option>
@@ -54,6 +55,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="审核状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择审核状态" allow-clear v-model="queryParam.status">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option value="0">未审核</a-select-option>
                       <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
                       <a-select-option value="1">已审核</a-select-option>
@@ -64,6 +66,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="执行状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择执行状态" allow-clear v-model="queryParam.execStatus">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option value="0">未转采购</a-select-option>
                       <a-select-option value="1">部分转采购</a-select-option>
                       <a-select-option value="2">已转采购</a-select-option>
@@ -257,10 +260,10 @@
           }
         ],
         url: {
-          list: "/depotHead/list",
-          delete: "/depotHead/delete",
-          deleteBatch: "/depotHead/deleteBatch",
-          forceCloseBatch: "/depotHead/forceCloseBatch"
+          list: "/api/erp-v2/orders/purchase-apply/list",
+          delete: "/api/erp-v2/orders/purchase-apply/delete",
+          deleteBatch: "/api/erp-v2/orders/purchase-apply/deleteBatch",
+          forceCloseBatch: "/api/erp-v2/orders/purchase-apply/forceCloseBatch"
         }
       }
     },

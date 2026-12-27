@@ -1,343 +1,451 @@
 <template>
-  <j-modal
-    :title="title"
-    :width="width"
+  <a-modal
+    :title="modalTitle"
+    :width="960"
     :visible="visible"
+    :maskClosable="false"
     :confirmLoading="confirmLoading"
-    :keyboard="false"
-    :forceRender="true"
-    v-bind:prefixNo="prefixNo"
-    fullscreen
-    switchFullscreen
     @cancel="handleCancel"
-    :id="prefixNo"
-    style="top:20px;height: 95%;">
+    :bodyStyle="{ padding: '16px 20px' }"
+  >
     <template slot="footer">
       <a-button @click="handleCancel">取消</a-button>
-      <a-button v-if="billPrintFlag && isShowPrintBtn" @click="handlePrintPro('其它出库')">三联打印-新版</a-button>
-      <a-button v-if="billPrintFlag && isShowPrintBtn" @click="handlePrint('其它出库')">三联打印</a-button>
-      <a-button v-if="checkFlag && isCanCheck" :loading="confirmLoading" @click="handleOkAndCheck">保存并审核</a-button>
-      <a-button type="primary" :loading="confirmLoading" @click="handleOkOnly">保存（Ctrl+S）</a-button>
-      <!--发起多级审核-->
-      <a-button v-if="!checkFlag" @click="handleWorkflow()" type="primary">提交流程</a-button>
+      <a-button :loading="confirmLoading" @click="handleSubmit('0')">保存草稿</a-button>
+      <a-button type="primary" icon="check" :loading="confirmLoading" @click="handleSubmit('1')">保存并审核出库</a-button>
     </template>
+
     <a-spin :spinning="confirmLoading">
-      <a-form :form="form">
-        <a-row class="form-row" :gutter="24">
-          <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="客户">
-              <a-select placeholder="请选择客户" v-decorator="[ 'organId' ]" :disabled="!rowCanEdit"
-                :dropdownMatchSelectWidth="false" showSearch optionFilterProp="children" @change="handleOrganChange" @search="handleSearchCustomer">
-                <div slot="dropdownRender" slot-scope="menu">
-                  <v-nodes :vnodes="menu" />
-                  <a-divider style="margin: 4px 0;" />
-                  <div v-if="quickBtn.customer" class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="addCustomer"><a-icon type="plus" /> 新增客户</div>
-                  <div class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="initCustomer(0)"><a-icon type="reload" /> 刷新列表</div>
-                </div>
-                <a-select-option v-for="(item,index) in cusList" :key="index" :value="item.id">
-                  {{ item.supplier }}
-                </a-select-option>
-              </a-select>
-            </a-form-item>
-          </a-col>
-          <a-col :lg="6" :md="12" :sm="24" v-show="false">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-              <j-date v-decorator="['operTime', validatorRules.operTime]" :show-time="true"/>
-            </a-form-item>
-          </a-col>
-          <a-col :lg="6" :md="12" :sm="24" v-show="action !== 'add'">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="出库单号">
-              <a-input placeholder="请输入出库单号" v-decorator.trim="[ 'number', validatorRules.number ]" :readOnly="true" />
-            </a-form-item>
-          </a-col>
-          <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item v-if="inOutManageFlag && !model.billType" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联单据">
-              <a-input-search placeholder="请选择待出库单据" v-decorator="[ 'linkNumber' ]" @search="onSearchLinkNumber" :readOnly="true"/>
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <j-editable-table id="billModal"
-          :ref="refKeys[0]"
-          :loading="materialTable.loading"
-          :columns="materialTable.columns"
-          :dataSource="materialTable.dataSource"
-          :minWidth="minWidth"
-          :maxHeight="300"
-          :rowNumber="false"
-          :rowSelection="rowCanEdit"
-          :actionButton="rowCanEdit"
-          :dragSortAndNumber="rowCanEdit"
-          @valueChange="onValueChange"
-          @added="onAdded"
-          @deleted="onDeleted">
-          <template #depotBatchSet>
-            <a-icon type="down" @click="handleBatchSetDepot" />
-          </template>
-          <template #depotAdd>
-            <a-divider v-if="quickBtn.depot" style="margin: 4px 0;" />
-            <div v-if="quickBtn.depot" class="dropdown-btn" @click="addDepot"><a-icon type="plus" /> 新增</div>
-            <div class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="initDepot"><a-icon type="reload" /> 刷新</div>
-          </template>
-        </j-editable-table>
-        <a-row class="form-row" :gutter="24">
-          <a-col :lg="24" :md="24" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="{xs: { span: 24 },sm: { span: 24 }}" label="">
-              <a-textarea :rows="1" placeholder="请输入备注" v-decorator="[ 'remark' ]" style="margin-top:8px;"/>
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-row class="form-row" :gutter="24">
-          <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="附件">
-              <j-upload v-model="fileList" bizPath="bill"></j-upload>
-            </a-form-item>
-          </a-col>
-        </a-row>
-      </a-form>
+      <!-- 顶部核心出库信息（已移除整单出库仓库，支持商品逐行跨仓出库） -->
+      <a-row :gutter="14" style="margin-bottom: 14px;">
+        <a-col :span="9">
+          <div class="field-label">出库原因 <span class="req">*</span></div>
+          <a-select v-model="formState.reason" placeholder="请选择出库原因" style="width: 100%;">
+            <a-select-option v-for="r in reasonOptions" :key="r" :value="r">{{ r }}</a-select-option>
+          </a-select>
+        </a-col>
+        <a-col :span="15">
+          <div class="field-label">备注说明（选填）</div>
+          <a-input v-model="formState.remark" placeholder="如：研发领用、寄送客户样品、损耗报废等" :maxLength="200" />
+        </a-col>
+      </a-row>
+
+      <!-- 快速检索添加出库物料/商品（优先显示有库存） -->
+      <div class="add-bar">
+        <a-select
+          v-model="searchSelectedId"
+          showSearch
+          :filterOption="false"
+          :notFoundContent="searching ? '搜索中...' : '未找到匹配物料/商品'"
+          placeholder="输入物料/商品名称、规格、条码或货架位搜索并添加（有库存优先）..."
+          style="flex: 1;"
+          @search="onSearchMaterials"
+          @focus="() => { if (!searchOptions.length) onSearchMaterials('') }"
+          @select="onSelectAddMaterial"
+        >
+          <a-select-option v-for="m in searchOptions" :key="m.id" :value="m.id">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <span style="overflow:hidden; text-overflow:ellipsis;">
+                <a-tag color="blue" style="margin-right:4px; font-family:Consolas,monospace; font-size:11px;">#{{ m.id }}</a-tag>
+                <strong>{{ m.name }}</strong>
+                <span v-if="m.standard && m.standard !== m.name" style="color:#64748b; margin-left:6px;">{{ m.standard }}</span>
+                <span style="color:#94a3b8; margin-left:6px; font-size:12px;">[{{ m.bar_code }}]</span>
+              </span>
+              <span style="flex-shrink:0; font-size:12px;">
+                <a-tag v-if="m.position" color="blue" style="margin-right:4px;">{{ m.position }}</a-tag>
+                <span :style="{ color: Number(m.total_stock || 0) > 0 ? '#16a34a' : '#ef4444', fontWeight: 600 }">
+                  总可用: {{ Math.round(Number(m.total_stock || 0)) }} {{ m.unit }}
+                </span>
+              </span>
+            </div>
+          </a-select-option>
+        </a-select>
+        <span class="add-tip">共 <b>{{ items.length }}</b> 项，合计出库 <b>{{ totalQty }}</b> 件</span>
+      </div>
+
+      <!-- 出库明细表 -->
+      <a-table
+        :columns="columns"
+        :dataSource="items"
+        rowKey="rowKey"
+        size="small"
+        bordered
+        :pagination="false"
+        :scroll="{ y: 340 }"
+        :locale="{ emptyText: '请在上方搜索并添加需要出库的物料或商品' }"
+      >
+        <span slot="nameSlot" slot-scope="t, r">
+          <div style="font-weight:500; color:#1e293b;">
+            <a-tag v-if="r.materialId" color="blue" style="margin-right:4px; font-family:Consolas,monospace; font-size:11px;">#{{ r.materialId }}</a-tag>{{ r.name }}
+          </div>
+          <div style="font-size:12px; color:#64748b;">
+            <span v-if="r.standard && r.standard !== r.name">{{ r.standard }} · </span>{{ r.barCode }}
+          </div>
+        </span>
+        <span slot="depotSlot" slot-scope="t, r">
+          <a-select
+            v-model="r.depotId"
+            size="small"
+            placeholder="请选择仓库"
+            showSearch
+            optionFilterProp="children"
+            :dropdownMatchSelectWidth="false"
+            style="width: 100%;"
+            @change="val => onItemDepotChange(r, val)"
+          >
+            <a-select-option v-for="d in depotList" :key="d.id" :value="d.id">
+              {{ d.name }}{{ d.depot_code ? (' (' + d.depot_code + ')') : '' }} · 可用 {{ Math.round(getRowDepotStock(r, d.id)) }}
+            </a-select-option>
+          </a-select>
+        </span>
+        <span slot="shelfSlot" slot-scope="t">
+          <a-tag v-if="t" color="blue" style="font-family: Consolas, monospace; margin: 0;">{{ t }}</a-tag>
+          <span v-else style="color:#94a3b8;">未绑货架</span>
+        </span>
+        <span slot="stockSlot" slot-scope="t, r">
+          <span :style="{ color: Number(t || 0) < Number(r.operNumber || 0) || Number(t || 0) <= 0 ? '#ef4444' : '#16a34a', fontWeight: 600 }">
+            {{ Math.round(Number(t || 0)) }}
+          </span>
+        </span>
+        <span slot="qtySlot" slot-scope="t, r">
+          <a-input-number v-model="r.operNumber" :min="1" :precision="0" size="small" style="width: 90px;" />
+          <div v-if="Number(r.operNumber || 0) > Number(r.stock || 0)" style="font-size:11px; color:#ef4444; margin-top:2px;">
+            超出库存
+          </div>
+        </span>
+        <span slot="remarkSlot" slot-scope="t, r">
+          <a-input v-model="r.remark" size="small" placeholder="选填" />
+        </span>
+        <span slot="actSlot" slot-scope="t, r, idx">
+          <a style="color:#ff4d4f;" @click="items.splice(idx, 1)">移除</a>
+        </span>
+      </a-table>
+
+      <a-alert
+        v-if="hasShortage"
+        type="error"
+        show-icon
+        style="margin-top: 10px;"
+        message="存在出库数量大于本仓可用库存的物料，严禁负库存出库，请调整出库数量或切换仓库。"
+      />
     </a-spin>
-    <customer-modal ref="customerModalForm" @ok="customerModalFormOk"></customer-modal>
-    <depot-modal ref="depotModalForm" @ok="depotModalFormOk"></depot-modal>
-    <batch-set-depot ref="batchSetDepotModalForm" @ok="batchSetDepotModalFormOk"></batch-set-depot>
-    <import-item-modal ref="importItemModalForm" @ok="importItemModalFormOk"></import-item-modal>
-    <wait-bill-list ref="waitBillList" @ok="waitBillListOk"></wait-bill-list>
-    <workflow-iframe ref="modalWorkflow" @ok="workflowModalFormOk"></workflow-iframe>
-    <bill-print-iframe ref="modalPrint"></bill-print-iframe>
-    <bill-print-pro-iframe ref="modalPrintPro"></bill-print-pro-iframe>
-  </j-modal>
+  </a-modal>
 </template>
+
 <script>
-  import pick from 'lodash.pick'
-  import CustomerModal from '../../system/modules/CustomerModal'
-  import DepotModal from '../../system/modules/DepotModal'
-  import BatchSetDepot from '../dialog/BatchSetDepot'
-  import ImportItemModal from '../dialog/ImportItemModal'
-  import WorkflowIframe from '@/components/tools/WorkflowIframe'
-  import BillPrintIframe from '../dialog/BillPrintIframe'
-  import BillPrintProIframe from '../dialog/BillPrintProIframe'
-  import { FormTypes } from '@/utils/JEditableTableUtil'
-  import { JEditableTableMixin } from '@/mixins/JEditableTableMixin'
-  import { BillModalMixin } from '../mixins/BillModalMixin'
-  import { getMpListShort } from "@/utils/util"
-  import JUpload from '@/components/jeecg/JUpload'
-  import JDate from '@/components/jeecg/JDate'
-  import Vue from 'vue'
-  import WaitBillList from '../dialog/WaitBillList'
+  import moment from 'moment'
+  import { getAction, httpAction } from '@/api/manage'
+  import { bomHttp } from '@/utils/bomHttp'
+
   export default {
-    name: "OtherOutModal",
-    mixins: [JEditableTableMixin, BillModalMixin],
-    components: {
-      CustomerModal,
-      DepotModal,
-      BatchSetDepot,
-      ImportItemModal,
-      WaitBillList,
-      WorkflowIframe,
-      BillPrintIframe,
-      BillPrintProIframe,
-      JUpload,
-      JDate,
-      VNodes: {
-        functional: true,
-        render: (h, ctx) => ctx.props.vnodes,
-      }
-    },
+    name: 'OtherOutModal',
     data () {
       return {
-        title:"操作",
-        width: '1600px',
-        moreStatus: false,
-        // 新增时子表默认添加几行空数据
-        addDefaultRowNum: 1,
+        title: '新增出库单',
+        action: 'add',
         visible: false,
-        operTimeStr: '',
-        prefixNo: 'QTCK',
-        fileList:[],
-        rowCanEdit: true,
-        //出入库管理开关，适合独立仓管场景
-        inOutManageFlag: false,
-        model: {},
-        labelCol: {
-          xs: { span: 24 },
-          sm: { span: 8 },
-        },
-        wrapperCol: {
-          xs: { span: 24 },
-          sm: { span: 16 },
-        },
-        refKeys: ['materialDataTable', ],
-        activeKey: 'materialDataTable',
-        materialTable: {
-          loading: false,
-          dataSource: [],
-          columns: [
-            { title: '仓库名称', key: 'depotId', width: '8%', type: FormTypes.select, placeholder: '请选择${title}', options: [],
-              allowSearch:true, validateRules: [{ required: true, message: '${title}不能为空' }]
-            },
-            { title: '条码', key: 'barCode', width: '12%', type: FormTypes.popupJsh, kind: 'material', multi: true,
-              validateRules: [{ required: true, message: '${title}不能为空' }]
-            },
-            { title: '名称', key: 'name', width: '10%', type: FormTypes.normal },
-            { title: '规格', key: 'standard', width: '9%', type: FormTypes.normal },
-            { title: '型号', key: 'model', width: '9%', type: FormTypes.normal },
-            { title: '颜色', key: 'color', width: '5%', type: FormTypes.normal },
-            { title: '品牌', key: 'brand', width: '6%', type: FormTypes.normal },
-            { title: '制造商', key: 'mfrs', width: '6%', type: FormTypes.normal },
-            { title: '扩展1', key: 'otherField1', width: '4%', type: FormTypes.normal },
-            { title: '扩展2', key: 'otherField2', width: '4%', type: FormTypes.normal },
-            { title: '扩展3', key: 'otherField3', width: '4%', type: FormTypes.normal },
-            { title: '库存', key: 'stock', width: '5%', type: FormTypes.normal },
-            { title: '单位', key: 'unit', width: '4%', type: FormTypes.normal },
-            { title: '序列号', key: 'snList', width: '12%', type: FormTypes.popupJsh, kind: 'sn', multi: true },
-            { title: '批号', key: 'batchNumber', width: '7%', type: FormTypes.popupJsh, kind: 'batch', multi: false },
-            { title: '有效期', key: 'expirationDate',width: '7%', type: FormTypes.input, readonly: true },
-            { title: '多属性', key: 'sku', width: '9%', type: FormTypes.normal },
-            { title: '原数量', key: 'preNumber', width: '4%', type: FormTypes.normal },
-            { title: '已出库', key: 'finishNumber', width: '4%', type: FormTypes.normal },
-            { title: '数量', key: 'operNumber', width: '5%', type: FormTypes.inputNumber, statistics: true,
-              validateRules: [{ required: true, message: '${title}不能为空' }]
-            },
-            { title: '单价', key: 'unitPrice', width: '5%', type: FormTypes.inputNumber},
-            { title: '金额', key: 'allPrice', width: '5%', type: FormTypes.inputNumber, statistics: true },
-            { title: '备注', key: 'remark', width: '5%', type: FormTypes.input },
-            { title: '关联id', key: 'linkId', width: '5%', type: FormTypes.hidden },
-          ]
-        },
         confirmLoading: false,
-        validatorRules:{
-          operTime:{
-            rules: [
-              { required: true, message: '请输入单据日期!' }
-            ]
-          },
-          number:{
-            rules: [
-              { required: true, message: '请输入出库单号!' }
-            ]
-          },
-          type:{
-            rules: [
-              { required: true, message: '请选择类型!' }
-            ]
-          }
+        prefixNo: 'QTCK',
+        model: {},
+        depotList: [],
+        stockMatrix: { by_material: {}, by_barcode: {} },
+        reasonOptions: ['生产/研发领料', '样品寄出', '损耗/报废出库', '盘亏出库', '其它出库'],
+        formState: {
+          number: '',
+          reason: '生产/研发领料',
+          remark: ''
         },
-        url: {
-          add: '/depotHead/addDepotHeadAndDetail',
-          edit: '/depotHead/updateDepotHeadAndDetail',
-          detailList: '/depotItem/getDetailList'
-        }
+        items: [],
+        searchSelectedId: undefined,
+        searchOptions: [],
+        searching: false,
+        searchTimer: null,
+        columns: [
+          { title: '物料 / 商品', key: 'name', width: 210, scopedSlots: { customRender: 'nameSlot' } },
+          { title: '出库仓库', dataIndex: 'depotId', width: 175, scopedSlots: { customRender: 'depotSlot' } },
+          { title: '所在货架', dataIndex: 'position', width: 112, align: 'center', scopedSlots: { customRender: 'shelfSlot' } },
+          { title: '单位', dataIndex: 'unit', width: 52, align: 'center' },
+          { title: '本仓可用', dataIndex: 'stock', width: 78, align: 'right', scopedSlots: { customRender: 'stockSlot' } },
+          { title: '出库数量', key: 'operNumber', width: 98, align: 'center', scopedSlots: { customRender: 'qtySlot' } },
+          { title: '行备注', key: 'remark', width: 120, scopedSlots: { customRender: 'remarkSlot' } },
+          { title: '操作', key: 'act', width: 52, align: 'center', scopedSlots: { customRender: 'actSlot' } }
+        ]
       }
     },
-    created () {
+    computed: {
+      modalTitle () {
+        if (this.action === 'edit' && this.formState.number) return `编辑出库单 — ${this.formState.number}`
+        if (this.action === 'copyAdd') return '复制新增出库单'
+        return '新增手工出库单'
+      },
+      totalQty () {
+        return (this.items || []).reduce((s, it) => s + Math.max(0, Math.round(Number(it.operNumber || 0))), 0)
+      },
+      hasShortage () {
+        return (this.items || []).some(it => Number(it.operNumber || 0) > Number(it.stock || 0))
+      }
     },
     methods: {
-      //调用完edit()方法之后会自动调用此方法
-      editAfter() {
-        this.billStatus = '0'
-        this.currentSelectDepotId = ''
-        this.rowCanEdit = true
-        this.materialTable.columns[1].type = FormTypes.popupJsh
-        this.changeColumnHide()
-        this.changeFormTypes(this.materialTable.columns, 'snList', 0)
-        this.changeFormTypes(this.materialTable.columns, 'batchNumber', 0)
-        this.changeFormTypes(this.materialTable.columns, 'expirationDate', 0)
-        this.changeFormTypes(this.materialTable.columns, 'preNumber', 0)
-        this.changeFormTypes(this.materialTable.columns, 'finishNumber', 0)
-        if (this.action === 'add') {
-          this.addInit(this.prefixNo)
-          this.fileList = []
-        } else {
-          if(this.model.linkNumber) {
-            this.rowCanEdit = false
-            this.materialTable.columns[1].type = FormTypes.normal
-          }
-          this.model.operTime = this.model.operTimeStr
-          this.fileList = this.model.fileName
-          this.$nextTick(() => {
-            this.form.setFieldsValue(pick(this.model,'organId', 'operTime', 'number', 'linkNumber', 'remark',
-              'discount','discountMoney','discountLastMoney','otherMoney','accountId','changeAmount'))
-          });
-          // 加载子表数据
-          let params = {
-            headerId: this.model.id,
-            mpList: getMpListShort(Vue.ls.get('materialPropertyList')),  //扩展属性
-            linkType: 'basic'
-          }
-          let url = this.readOnly ? this.url.detailList : this.url.detailList;
-          this.requestSubTableData(url, params, this.materialTable);
-        }
-        //复制新增单据-初始化单号和日期
-        if(this.action === 'copyAdd') {
-          this.model.id = ''
-          this.model.tenantId = ''
-          this.copyAddInit(this.prefixNo)
-        }
-        this.initSystemConfig()
-        this.initCustomer(0)
-        this.initDepot()
-        this.initPlatform()
-        this.initQuickBtn()
-        this.handleChangeOtherField()
+      add () {
+        this.action = 'add'
+        this.edit({})
       },
-      //提交单据时整理成formData
-      classifyIntoFormData(allValues) {
+      async edit (record) {
+        this.model = Object.assign({}, record || {})
+        this.items = []
+        this.searchSelectedId = undefined
+        this.searchOptions = []
+        this.visible = true
+        this.confirmLoading = true
+        try {
+          await this.loadDepots()
+          if (this.action === 'add' || !this.model.id) {
+            const numRes = await getAction('/sequence/buildNumber')
+            const seq = (numRes && numRes.data && numRes.data.defaultNumber) || String(Date.now())
+            this.formState = {
+              number: this.prefixNo + seq,
+              reason: '生产/研发领料',
+              remark: ''
+            }
+          } else {
+            const rawRemark = String(this.model.remark || '')
+            const m = rawRemark.match(/^\[([^\]]+)\]\s*(.*)$/)
+            const parsedReason = (m && this.reasonOptions.includes(m[1])) ? m[1] : '其它出库'
+            const parsedRemark = (m && this.reasonOptions.includes(m[1])) ? m[2] : rawRemark
+            let number = this.model.number || ''
+            if (this.action === 'copyAdd') {
+              const numRes = await getAction('/sequence/buildNumber')
+              const seq = (numRes && numRes.data && numRes.data.defaultNumber) || String(Date.now())
+              number = this.prefixNo + seq
+              this.model.id = ''
+            }
+            this.formState = {
+              number,
+              reason: parsedReason,
+              remark: parsedRemark
+            }
+            const detRes = await getAction('/depotItem/getDetailList', {
+              headerId: record.id,
+              mpList: '',
+              linkType: 'basic'
+            })
+            const rows = (detRes && detRes.code === 200 && detRes.data && detRes.data.rows) || []
+            this.items = rows.filter(r => r && r.barCode).map((r, idx) => ({
+              rowKey: `${r.materialId || r.barCode}_${idx}_${Date.now()}`,
+              materialId: r.materialId,
+              barCode: r.barCode,
+              name: r.name || r.barCode,
+              standard: r.standard || '',
+              unit: r.unit || 'PCS',
+              depotId: r.depotId ? Number(r.depotId) : undefined,
+              position: r.position || '',
+              stock: Number(r.stock || 0),
+              operNumber: Math.max(1, Math.round(Number(r.operNumber || 1))),
+              unitPrice: Number(r.unitPrice || 0),
+              remark: r.remark || ''
+            }))
+            await this.refreshStockMatrix()
+          }
+          this.onSearchMaterials('')
+        } finally {
+          this.confirmLoading = false
+        }
+      },
+      async loadDepots () {
+        const res = await bomHttp.get('/api/erp-bom/depots')
+        const list = (res && res.data && res.data.items) || []
+        this.depotList = list.filter(d => String(d.depot_type || 'GENERAL').toUpperCase() !== 'PLATFORM')
+      },
+      async refreshStockMatrix () {
+        if (!this.items.length) return
+        try {
+          const mids = this.items.map(it => it.materialId).filter(Boolean).join(',')
+          const bcs = this.items.map(it => it.barCode).filter(Boolean).join(',')
+          const r = await bomHttp.get('/api/erp-v2/warehouse/stock-matrix', {
+            params: { material_ids: mids, bar_codes: bcs }
+          })
+          const matrix = (r && r.data) || { depots: [], by_material: {}, by_barcode: {} }
+          if (matrix.depots && matrix.depots.length) {
+            this.depotList = matrix.depots
+          }
+          this.stockMatrix = matrix
+          this.items.forEach(it => {
+            const entry = (it.materialId && matrix.by_material && matrix.by_material[String(it.materialId)])
+              || (it.barCode && matrix.by_barcode && matrix.by_barcode[it.barCode])
+              || null
+            const picked = it.depotId || (entry && entry.best_depot_id) || (this.depotList[0] ? this.depotList[0].id : undefined)
+            const dInfo = (entry && entry.depots && picked && entry.depots[String(picked)]) || { stock: 0, position: '' }
+            this.$set(it, 'depotId', picked)
+            this.$set(it, 'stock', Number(dInfo.stock || 0))
+            this.$set(it, 'position', dInfo.position || '')
+          })
+        } catch (e) {}
+      },
+      getRowDepotStock (row, depotId) {
+        const m = this.stockMatrix || {}
+        const entry = (row.materialId && m.by_material && m.by_material[String(row.materialId)])
+          || (row.barCode && m.by_barcode && m.by_barcode[row.barCode])
+        const info = entry && entry.depots && entry.depots[String(depotId)]
+        return info ? Number(info.stock || 0) : 0
+      },
+      onItemDepotChange (row, depotId) {
+        const m = this.stockMatrix || {}
+        const entry = (row.materialId && m.by_material && m.by_material[String(row.materialId)])
+          || (row.barCode && m.by_barcode && m.by_barcode[row.barCode])
+        const info = (entry && entry.depots && depotId && entry.depots[String(depotId)]) || { stock: 0, position: '' }
+        this.$set(row, 'depotId', depotId)
+        this.$set(row, 'stock', Number(info.stock || 0))
+        this.$set(row, 'position', info.position || '')
+      },
+      onSearchMaterials (q) {
+        if (this.searchTimer) clearTimeout(this.searchTimer)
+        this.searchTimer = setTimeout(async () => {
+          this.searching = true
+          try {
+            const r = await bomHttp.get('/api/erp-v2/warehouse/materials', {
+              params: { q: q || '', material_type: 'ALL', limit: 60 }
+            })
+            this.searchOptions = (r && r.data && r.data.items) || []
+          } catch (e) {
+            this.searchOptions = []
+          } finally {
+            this.searching = false
+          }
+        }, 150)
+      },
+      async onSelectAddMaterial (id) {
+        const m = this.searchOptions.find(x => x.id === id)
+        this.$nextTick(() => { this.searchSelectedId = undefined })
+        if (!m) return
+        const exists = this.items.find(it => it.barCode === m.bar_code)
+        if (exists) {
+          exists.operNumber = Math.round(Number(exists.operNumber || 0)) + 1
+          this.$message.info(`「${m.name}」已在明细中，出库数量已 +1`)
+          return
+        }
+        this.items.push({
+          rowKey: `${m.id}_${Date.now()}`,
+          materialId: m.id,
+          barCode: m.bar_code,
+          name: m.name,
+          standard: m.standard || '',
+          unit: m.unit || 'PCS',
+          depotId: undefined,
+          position: m.position || '',
+          stock: Number(m.total_stock || 0),
+          operNumber: 1,
+          unitPrice: Number(m.purchase_price || 0),
+          remark: ''
+        })
+        await this.refreshStockMatrix()
+      },
+      async handleSubmit (status) {
+        if (!this.formState.reason) {
+          this.$message.warning('请选择出库原因！')
+          return
+        }
+        if (!this.items.length) {
+          this.$message.warning('请至少添加一条出库物料或商品！')
+          return
+        }
+        for (const it of this.items) {
+          const q = Math.round(Number(it.operNumber || 0))
+          if (!q || q <= 0) {
+            this.$message.warning(`请填写「${it.name}」大于 0 的出库数量！`)
+            return
+          }
+          if (!it.depotId) {
+            this.$message.warning(`请为「${it.name}」选择出库仓库！`)
+            return
+          }
+          if (q > Number(it.stock || 0)) {
+            this.$message.error(`「${it.name}」出库数量(${q})大于所选仓库可用库存(${Math.round(Number(it.stock || 0))})，禁止负库存出库！`)
+            return
+          }
+        }
+        const mergedRemark = `[${this.formState.reason}]${this.formState.remark ? ' ' + this.formState.remark.trim() : ''}`
         let totalPrice = 0
-        let billMain = Object.assign(this.model, allValues.formValue)
-        let detailArr = allValues.tablesValue[0].values
-        billMain.type = '出库'
-        billMain.subType = '其它'
-        for(let item of detailArr){
-          totalPrice += item.allPrice-0
+        const rows = this.items.map(it => {
+          const qty = Math.round(Number(it.operNumber))
+          const up = Number(it.unitPrice || 0)
+          const allPrice = Number((qty * up).toFixed(4))
+          totalPrice += allPrice
+          return {
+            depotId: String(it.depotId),
+            barCode: it.barCode,
+            name: it.name,
+            standard: it.standard || '',
+            unit: it.unit || 'PCS',
+            operNumber: qty,
+            unitPrice: up,
+            allPrice: allPrice,
+            remark: it.remark || ''
+          }
+        })
+        const isEdit = this.action === 'edit' && Boolean(this.model.id)
+        const billMain = {
+          type: '出库',
+          subType: '其它',
+          defaultNumber: this.formState.number,
+          number: this.formState.number,
+          operTime: moment().format('YYYY-MM-DD HH:mm:ss'),
+          totalPrice: Number(totalPrice.toFixed(4)),
+          remark: mergedRemark,
+          fileName: '',
+          status: status
         }
-        billMain.totalPrice = totalPrice
-        if(this.fileList && this.fileList.length > 0) {
-          billMain.fileName = this.fileList
-        } else {
-          billMain.fileName = ''
-        }
-        if(this.model.id){
+        if (isEdit) {
           billMain.id = this.model.id
         }
-        billMain.status = this.billStatus
-        return {
-          info: JSON.stringify(billMain),
-          rows: JSON.stringify(detailArr),
-        }
-      },
-      onSearchLinkNumber() {
-        this.$refs.waitBillList.show('出库', '销售,采购退货', "1,3")
-        this.$refs.waitBillList.title = "请选择销售出库或采购退货"
-      },
-      waitBillListOk(selectBillDetailRows, linkNumber, organId, remark) {
-        this.rowCanEdit = false
-        this.materialTable.columns[1].type = FormTypes.normal
-        this.changeFormTypes(this.materialTable.columns, 'preNumber', 1)
-        this.changeFormTypes(this.materialTable.columns, 'finishNumber', 1)
-        if(selectBillDetailRows && selectBillDetailRows.length>0) {
-          let listEx = []
-          for(let j=0; j<selectBillDetailRows.length; j++) {
-            let info = selectBillDetailRows[j];
-            if(info.finishNumber>0) {
-              info.operNumber = info.preNumber - info.finishNumber
-            }
-            info.unitPrice = 0
-            info.allPrice = 0
-            info.linkId = info.id
-            listEx.push(info)
-            this.changeColumnShow(info)
+
+        this.confirmLoading = true
+        try {
+          const url = isEdit ? '/depotHead/updateDepotHeadAndDetail' : '/depotHead/addDepotHeadAndDetail'
+          const method = isEdit ? 'put' : 'post'
+          const res = await httpAction(url, { info: JSON.stringify(billMain), rows: JSON.stringify(rows) }, method)
+          if (res && res.code === 200) {
+            this.$message.success(status === '1' ? '出库单已审核并扣减仓库库存' : '出库单草稿保存成功')
+            this.visible = false
+            this.$emit('ok')
+          } else {
+            this.$message.warning((res && res.data && res.data.message) || (res && res.data) || '保存失败')
           }
-          this.materialTable.dataSource = listEx
-          this.$nextTick(() => {
-            this.form.setFieldsValue({
-              'linkNumber': linkNumber,
-              'organId': organId,
-              'remark': remark
-            })
-          })
+        } catch (e) {
+          this.$message.error('提交出库单异常')
+        } finally {
+          this.confirmLoading = false
         }
+      },
+      handleCancel () {
+        this.visible = false
+        this.$emit('close')
       }
     }
   }
 </script>
-<style scoped>
 
+<style scoped>
+  .field-label {
+    font-size: 12px;
+    color: #475569;
+    margin-bottom: 4px;
+    font-weight: 500;
+  }
+  .req {
+    color: #ff4d4f;
+  }
+  .add-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 4px;
+  }
+  .add-tip {
+    font-size: 12px;
+    color: #64748b;
+    white-space: nowrap;
+  }
 </style>

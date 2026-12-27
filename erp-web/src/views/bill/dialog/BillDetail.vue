@@ -22,17 +22,25 @@
       >
         {{ detailAuditBtnText }}
       </a-button>
+      <a-button
+        v-if="billType === '采购订单' && model && model.status === '1' && model.execStatus != 2 && model.deleteFlag !== '1'"
+        type="primary"
+        icon="inbox"
+        @click="openDetailReceiveModal"
+      >
+        登记收货 / 分批收货
+      </a-button>
       <template v-if="isShowPrintBtn">
         <a-button v-if="billPrintFlag" @click="handlePrintPro">三联打印-新版</a-button>
         <a-button v-if="billPrintFlag" @click="handlePrint">三联打印</a-button>
         <a-button icon="printer" @click="handleFastPrint">普通打印</a-button>
       </template>
       <a-button
-        v-if="billType === '请购单' || billType === '采购订单'"
+        v-if="billType === '采购入库'"
         icon="printer"
-        @click="openFormalPoPrint"
+        @click="printPurchaseInLabels"
       >
-        按供应商生成采购单(PDF/打印)
+        打印物料标签
       </a-button>
       <!--导出Excel-->
       <a-button v-if="billType === '零售出库'||billType === '零售退货入库'" @click="retailExportExcel()">导出</a-button>
@@ -98,7 +106,7 @@
               </a-form-item>
             </a-col>
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="业务单号">
                 {{model.number}}
               </a-form-item>
             </a-col>
@@ -187,7 +195,7 @@
               </a-form-item>
             </a-col>
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="业务单号">
                 {{model.number}}
               </a-form-item>
             </a-col>
@@ -398,6 +406,29 @@
               </a-form-item>
             </a-col>
           </a-row>
+          <!-- V2 分批收货进度与历史批次（仅已审核采购订单展示） -->
+          <div v-if="model && model.status === '1' && (poReceiveItems.length > 0 || poReceiveBatches.length > 0)" style="margin-top: 12px; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <span style="font-weight: 600; color: #1e293b;">收货进度与历史批次</span>
+              <span style="font-size: 12px; color: #64748b;">
+                累计已收 <b>{{ poReceiveSummary.received }}</b> / 下单 <b>{{ poReceiveSummary.ordered }}</b>，剩余待收 <b :style="{ color: poReceiveSummary.pending > 0 ? '#ea580c' : '#15803d' }">{{ poReceiveSummary.pending }}</b>
+              </span>
+            </div>
+            <a-table
+              v-if="poReceiveBatches.length > 0"
+              :columns="poBatchCols"
+              :dataSource="poReceiveBatches"
+              rowKey="id"
+              size="small"
+              bordered
+              :pagination="false">
+              <span slot="stSlot" slot-scope="t">
+                <a-tag v-if="String(t) === '1'" color="green">已入库</a-tag>
+                <a-tag v-else color="orange">待检/未审</a-tag>
+              </span>
+            </a-table>
+            <div v-else style="font-size: 12px; color: #94a3b8;">暂无收货入库记录，可点击底部「登记收货 / 分批收货」或前往「采购入库」页面办理收货。</div>
+          </div>
         </section>
       </template>
       <!--采购入库-->
@@ -449,6 +480,21 @@
               </a-form-item>
             </a-col>
           </a-row>
+          <!-- 关联采购订单收货进度汇总栏（分批收货清晰可见） -->
+          <div v-if="model && model.linkNumber && poReceiveItems.length > 0" style="margin-bottom: 10px; padding: 10px 14px; background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <span style="font-weight: 600; color: #0369a1;">
+              关联采购订单 {{ model.linkNumber }} 收货进度
+            </span>
+            <span style="font-size: 13px; color: #334155;">
+              采购总量 <b>{{ poReceiveSummary.ordered }}</b>
+              <a-divider type="vertical" />
+              累计已入库 <b style="color: #15803d;">{{ poReceiveSummary.received }}</b>
+              <a-divider type="vertical" />
+              剩余待收 <b :style="{ color: poReceiveSummary.pending > 0 ? '#ea580c' : '#15803d' }">{{ poReceiveSummary.pending }}</b>
+              <a-divider type="vertical" />
+              已产生收货批次 <b>{{ poReceiveBatches.length }}</b> 批
+            </span>
+          </div>
           <div :style="tableWidth">
             <a-table
               ref="table"
@@ -475,45 +521,45 @@
               </a-form-item>
             </a-col>
           </a-row>
-          <a-row class="form-row" :gutter="24">
-            <a-col :span="6">
+          <a-row class="form-row" :gutter="24" v-if="Number(model.discount) > 0 || Number(model.discountMoney) > 0 || Number(model.otherMoney) > 0">
+            <a-col :span="6" v-if="Number(model.discount) > 0">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="优惠率">
                 {{model.discount}}%
               </a-form-item>
             </a-col>
-            <a-col :span="6">
+            <a-col :span="6" v-if="Number(model.discountMoney) > 0">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="付款优惠">
                 {{model.discountMoney}}
               </a-form-item>
             </a-col>
-            <a-col :span="6">
+            <a-col :span="6" v-if="Number(model.discountMoney) > 0">
               <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 6 }}" :wrapperCol="wrapperCol" label="优惠后金额">
                 {{model.discountLastMoney}}
               </a-form-item>
             </a-col>
-            <a-col :span="6">
+            <a-col :span="6" v-if="Number(model.otherMoney) > 0">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="其它费用">
                 {{model.otherMoney}}
               </a-form-item>
             </a-col>
           </a-row>
-          <a-row class="form-row" :gutter="24">
-            <a-col :span="6">
+          <a-row class="form-row" :gutter="24" v-if="model.accountName || Number(model.deposit) > 0 || Number(model.changeAmount) > 0 || model.hasBackFlag">
+            <a-col :span="6" v-if="model.accountName">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="结算账户">
                 {{model.accountName}}
               </a-form-item>
             </a-col>
-            <a-col v-if="model.deposit" :span="6">
+            <a-col v-if="Number(model.deposit) > 0" :span="6">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="扣除订金">
                 {{model.deposit}}
               </a-form-item>
             </a-col>
-            <a-col :span="6">
+            <a-col :span="6" v-if="Number(model.changeAmount) > 0">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="本次付款">
                 {{model.changeAmount}}
               </a-form-item>
             </a-col>
-            <a-col :span="6">
+            <a-col :span="6" v-if="Number(model.changeAmount) > 0">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="本次欠款">
                 {{model.debt}}
               </a-form-item>
@@ -1110,7 +1156,7 @@
               </a-form-item>
             </a-col>
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="业务单号">
                 {{model.number}}
               </a-form-item>
             </a-col>
@@ -1155,7 +1201,7 @@
               </a-form-item>
             </a-col>
             <a-col :span="6">
-              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号">
+              <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="业务单号">
                 {{model.number}}
               </a-form-item>
             </a-col>
@@ -1208,18 +1254,86 @@
     <bill-print-iframe ref="modalDetail"></bill-print-iframe>
     <bill-print-pro-iframe ref="modalProDetail"></bill-print-pro-iframe>
     <financial-detail ref="financialDetailModal"></financial-detail>
-    <purchase-order-print-modal ref="poPrintModal"></purchase-order-print-modal>
+    <!-- 采购订单详情内快捷分批收货弹窗 -->
+    <a-modal
+      :title="'登记收货 / 分批收货 — ' + (model.number || '')"
+      :visible="detailReceiveVisible"
+      :confirmLoading="detailReceiveSaving"
+      :zIndex="1200"
+      @ok="submitDetailReceive"
+      @cancel="detailReceiveVisible = false"
+      okText="确认收货入库"
+      cancelText="取消"
+      :width="880">
+      <a-row :gutter="12" style="margin-bottom: 12px;">
+        <a-col :span="8">
+          <div style="font-size: 12px; color: #64748b; margin-bottom: 4px;">入库仓库 <span style="color:#ff4d4f;">*</span></div>
+          <a-select
+            v-model="detailReceiveForm.depot_id"
+            placeholder="请选择入库仓库"
+            :getPopupContainer="trigger => trigger.parentNode"
+            @change="onDetailReceiveDepotChange"
+            style="width: 100%;">
+            <a-select-option v-for="d in detailReceiveDepots" :key="d.id" :value="d.id">{{ d.name }}</a-select-option>
+          </a-select>
+        </a-col>
+        <a-col :span="8">
+          <div style="font-size: 12px; color: #64748b; margin-bottom: 4px;">过账模式</div>
+          <a-radio-group v-model="detailReceiveForm.auto_approve" size="small">
+            <a-radio-button :value="true">直接审核入库</a-radio-button>
+            <a-radio-button :value="false">待检入库(IQC)</a-radio-button>
+          </a-radio-group>
+        </a-col>
+        <a-col :span="8">
+          <div style="font-size: 12px; color: #64748b; margin-bottom: 4px;">本批快递单号（选填）</div>
+          <a-input v-model="detailReceiveForm.tracking_no" placeholder="选填" />
+        </a-col>
+      </a-row>
+      <a-table
+        :columns="poReceiveItemCols"
+        :dataSource="poReceiveItems"
+        rowKey="id"
+        size="small"
+        bordered
+        :pagination="false"
+        :scroll="{ y: 240 }">
+        <span slot="recQtySlot" slot-scope="t, r">
+          <a-input-number v-model="r.receive_qty" :min="0" :max="Number(r.pending_qty || 0)" :precision="0" size="small" style="width: 84px;" />
+        </span>
+        <span slot="posSlot" slot-scope="t, r">
+          <a-select
+            v-model="r.shelf_position"
+            size="small"
+            showSearch
+            allowClear
+            optionFilterProp="children"
+            :dropdownMatchSelectWidth="false"
+            :dropdownStyle="{ minWidth: '240px' }"
+            :getPopupContainer="trigger => trigger.parentNode"
+            placeholder="选择货架位"
+            style="width: 195px;">
+            <a-select-option v-for="loc in detailReceiveLocations" :key="loc.id" :value="loc.location_code">
+              {{ loc.location_code }}{{ loc.zone ? (' (' + loc.zone + ')') : '' }}
+            </a-select-option>
+          </a-select>
+        </span>
+      </a-table>
+      <div style="margin-top: 10px;">
+        <a-input v-model="detailReceiveForm.remark" placeholder="本批收货备注（选填）" />
+      </div>
+    </a-modal>
   </j-modal>
 </template>
 
 <script>
   import pick from 'lodash.pick'
   import { getAction, postAction, getFileAccessHttpUrl } from '@/api/manage'
+  import { bomErrMsg, bomHttp } from '@/utils/bomHttp'
+  import { printMaterialLabels } from '@/utils/labelPrint'
   import { findBillDetailByNumber, findFinancialDetailByNumber, getPlatformConfigByKey, getCurrentSystemConfig} from '@/api/api'
   import { getMpListShort, getCheckFlag, exportXlsPost } from "@/utils/util"
   import BillPrintIframe from './BillPrintIframe'
   import BillPrintProIframe from './BillPrintProIframe'
-  import PurchaseOrderPrintModal from './PurchaseOrderPrintModal'
   import FinancialDetail from '../../financial/dialog/FinancialDetail'
   import JUpload from '@/components/jeecg/JUpload'
   import Vue from 'vue'
@@ -1228,7 +1342,6 @@
     components: {
       BillPrintIframe,
       BillPrintProIframe,
-      PurchaseOrderPrintModal,
       FinancialDetail,
       JUpload
     },
@@ -1243,6 +1356,32 @@
         billType: '',
         billPrintFlag: false,
         fileList: [],
+        poReceiveItems: [],
+        poReceiveBatches: [],
+        detailReceiveVisible: false,
+        detailReceiveSaving: false,
+        detailReceiveDepots: [],
+        detailReceiveLocations: [],
+        detailReceiveForm: { depot_id: undefined, auto_approve: true, tracking_no: '', remark: '' },
+        poReceiveItemCols: [
+          { title: '物料名称', dataIndex: 'material_name', width: 145, ellipsis: true },
+          { title: '规格', dataIndex: 'standard', width: 115, ellipsis: true },
+          { title: '单位', dataIndex: 'unit', width: 50, align: 'center' },
+          { title: '下单数', dataIndex: 'ordered_qty', width: 70, align: 'right' },
+          { title: '已收数', dataIndex: 'received_qty', width: 70, align: 'right' },
+          { title: '待收', dataIndex: 'pending_qty', width: 65, align: 'right' },
+          { title: '本次实收', key: 'receive_qty', width: 96, align: 'center', scopedSlots: { customRender: 'recQtySlot' } },
+          { title: '上架货架位', key: 'shelf_position', width: 210, align: 'center', scopedSlots: { customRender: 'posSlot' } }
+        ],
+        poBatchCols: [
+          { title: '入库单号', dataIndex: 'in_bill_no', width: 160 },
+          { title: '入库仓库', dataIndex: 'depot_name', width: 105 },
+          { title: '本批数量', dataIndex: 'batch_qty', width: 85, align: 'right' },
+          { title: '快递单号', dataIndex: 'tracking_no', width: 135, ellipsis: true },
+          { title: '状态', dataIndex: 'status', width: 90, align: 'center', scopedSlots: { customRender: 'stSlot' } },
+          { title: '创建时间', dataIndex: 'create_time', width: 150 },
+          { title: '备注', dataIndex: 'remark', ellipsis: true }
+        ],
         purchaseBySaleFlag: false,
         linkNumberList: [],
         financialBillNoList: [],
@@ -1281,7 +1420,7 @@
         retailOutColumns: [
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1306,7 +1445,7 @@
         retailBackColumns: [
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1331,7 +1470,7 @@
         purchaseApplyColumns: [
           { title: '条码', dataIndex: 'barCode'},
           { title: '默认供应商', dataIndex: 'defaultSupplierName'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1350,7 +1489,7 @@
         ],
         purchaseOrderColumns: [
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1374,7 +1513,7 @@
         purchaseInColumns: [
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1389,7 +1528,10 @@
           { title: '批号', dataIndex: 'batchNumber'},
           { title: '有效期', dataIndex: 'expirationDate'},
           { title: '多属性', dataIndex: 'sku'},
-          { title: '数量', dataIndex: 'operNumber'},
+          { title: '采购数量', dataIndex: '_poOrderedQty'},
+          { title: '本次入库', dataIndex: 'operNumber'},
+          { title: '累计已入库', dataIndex: '_poReceivedQty'},
+          { title: '剩余待收', dataIndex: '_poPendingQty'},
           { title: '已入库', dataIndex: 'finishNumber'},
           { title: '单价', dataIndex: 'unitPrice'},
           { title: '金额', dataIndex: 'allPrice'},
@@ -1403,7 +1545,7 @@
         purchaseBackColumns: [
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1431,7 +1573,7 @@
         ],
         saleOrderColumns: [
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1456,7 +1598,7 @@
         saleOutColumns: [
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1485,7 +1627,7 @@
         saleBackColumns: [
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1514,7 +1656,7 @@
         otherInColumns: [
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1539,7 +1681,7 @@
         otherOutColumns: [
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1564,7 +1706,7 @@
         allocationOutColumns: [
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1588,7 +1730,7 @@
           { title: '商品类型', dataIndex: 'mType'},
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1609,7 +1751,7 @@
           { title: '商品类型', dataIndex: 'mType'},
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '颜色', dataIndex: 'color'},
@@ -1629,7 +1771,7 @@
         stockCheckReplayColumns: [
           { title: '仓库名称', dataIndex: 'depotName'},
           { title: '条码', dataIndex: 'barCode'},
-          { title: '名称', dataIndex: 'name'},
+          { title: '名称', dataIndex: 'name', customRender: (t, r) => (r && r.materialId ? `[#${r.materialId}] ` : '') + (t || '') },
           { title: '规格', dataIndex: 'standard'},
           { title: '型号', dataIndex: 'model'},
           { title: '品牌', dataIndex: 'brand'},
@@ -1656,9 +1798,16 @@
       },
       detailAuditBtnText () {
         if (this.billType === '请购单') return '审核并转采购订单'
-        if (this.billType === '采购订单') return '审核并转采购入库'
+        if (this.billType === '采购订单') return '审核'
         if (this.billType === '采购入库') return '审核入库'
         return '审核'
+      },
+      poReceiveSummary () {
+        const list = this.poReceiveItems || []
+        const ordered = list.reduce((s, r) => s + Number(r.ordered_qty || 0), 0)
+        const received = list.reduce((s, r) => s + Number(r.received_qty || 0), 0)
+        const pending = Math.max(0, ordered - received)
+        return { ordered, received, pending }
       }
     },
     created () {
@@ -1842,8 +1991,17 @@
           }
         })
       },
+      resolveV2OrderKind(typeOrNum) {
+        const s = String(typeOrNum || '')
+        if (s === '请购单' || s.indexOf('QGD') === 0) return 'purchase-apply'
+        if (s === '采购订单' || s.indexOf('CGDD') === 0) return 'purchase-order'
+        if (s === '销售订单' || s.indexOf('XSDD') === 0) return 'sale-order'
+        return null
+      },
       getBillListByLinkNumber(number) {
-        getAction('/depotHead/getBillListByLinkNumber', {number: number}).then(res => {
+        const v2k = this.resolveV2OrderKind(number)
+        const url = v2k ? '/api/erp-v2/orders/downstream' : '/depotHead/getBillListByLinkNumber'
+        getAction(url, {number: number}).then(res => {
           if(res && res.code === 200){
             this.linkNumberList = res.data
           }
@@ -1857,8 +2015,13 @@
         })
       },
       show(record, type, prefixNo) {
-        //查询单条单据信息
-        findBillDetailByNumber({ number: record.number }).then((res) => {
+        // 查询单条业务详情：V2 订单域走 /api/erp-v2/orders/*，仓储出入库凭证走 jshERP 原生接口
+        const num = (record && record.number) || ''
+        const v2k = this.resolveV2OrderKind(type) || this.resolveV2OrderKind(num)
+        const detailPromise = v2k
+          ? getAction('/api/erp-v2/orders/by-number', { number: num })
+          : findBillDetailByNumber({ number: num })
+        detailPromise.then((res) => {
           if (res && res.code === 200) {
             let item = res.data
             this.billType = type
@@ -1899,12 +2062,23 @@
               linkType: showType,
               isReadOnly: isReadOnly
             }
-            let url = this.readOnly ? this.url.detailList : this.url.detailList;
+            let url = v2k ? `/api/erp-v2/orders/${v2k}/items` : this.url.detailList;
             this.requestSubTableData(item, type, url, params);
             this.initPlatform()
             this.getSystemConfig()
             this.getBillListByLinkNumber(this.model.number)
-            this.getFinancialBillNoByBillId(this.model.id)
+            if (!v2k) {
+              this.getFinancialBillNoByBillId(this.model.id)
+            } else {
+              this.financialBillNoList = []
+            }
+            this.poReceiveItems = []
+            this.poReceiveBatches = []
+            if (type === '采购订单' && this.model && this.model.status === '1' && this.model.number) {
+              this.loadPoReceivingSummary(this.model.number)
+            } else if (type === '采购入库' && this.model && this.model.linkNumber) {
+              this.loadPoReceivingSummary(this.model.linkNumber)
+            }
           }
         })
       },
@@ -1914,6 +2088,9 @@
           if(res && res.code === 200){
             this.dataSource = res.data.rows
             this.initSetting(record, type, this.dataSource)
+            if (type === '采购入库') {
+              this.mergePoProgressIntoInRows()
+            }
             typeof success === 'function' ? success(res) : ''
           }
         }).finally(() => {
@@ -1979,25 +2156,6 @@
         win.focus()
         setTimeout(() => { win.print() }, 120)
       },
-      openFormalPoPrint() {
-        const items = (this.dataSource || [])
-          .filter(r => r && r.barCode)
-          .map(r => ({
-            ...r,
-            supplierName: (this.billType === '采购订单' ? this.model.organName : '') || r.defaultSupplierName || '未指定供应商',
-            billNumber: this.model.number || ''
-          }))
-        if (!items.length) {
-          this.$message.warning('当前单据没有可生成的商品明细')
-          return
-        }
-        this.$refs.poPrintModal.open({
-          items,
-          defaultSupplier: this.billType === '采购订单' ? (this.model.organName || '') : '',
-          billNo: this.billType === '采购订单' ? (this.model.number || '') : '',
-          maker: this.model.creatorName || ''
-        })
-      },
       handleDetailAudit() {
         if (!this.canAuditInDetail) return
         if (this.billType === '采购入库' && this.$listeners && this.$listeners['audit-purchase-in']) {
@@ -2006,15 +2164,17 @@
         }
         const billNo = this.model.number || ''
         const passHintMap = {
-          '请购单': '审核通过后将自动按每条物料生成独立采购订单（不合并）。',
-          '采购订单': '审核通过后将自动生成待收货采购入库单。'
+          '请购单': '审核通过后将自动按每条物料生成独立采购订单（不合并），并跳转采购订单列表。',
+          '采购订单': '审核通过后将进入「待采购」状态，到货后请在「采购入库」或详情页登记收货（不自动生成入库单）。'
         }
         this.$auditDecision({
           title: `${this.detailAuditBtnText} — ${billNo}`,
           passHint: passHintMap[this.billType] || `确认审核通过单据 ${billNo} 吗？`,
           onConfirm: ({ status, auditRemark }) => {
             this.auditLoading = true
-            return postAction(this.url.batchSetStatusUrl, {
+            const v2k = this.resolveV2OrderKind(this.billType) || this.resolveV2OrderKind(billNo)
+            const auditUrl = v2k ? `/api/erp-v2/orders/${v2k}/audit` : this.url.batchSetStatusUrl
+            return postAction(auditUrl, {
               status: status,
               ids: String(this.model.id),
               auditRemark: status === '4' ? auditRemark : ''
@@ -2025,9 +2185,126 @@
           onSuccess: ({ status }) => {
             this.$message.success(status === '4' ? '已标记为审核不通过' : `${this.detailAuditBtnText}成功`)
             this.$emit('ok')
+            if (this.billType === '请购单' && status === '1' && billNo) {
+              this.close()
+              this.$router.push({ path: '/bill/purchase_order', query: { linkApply: billNo } })
+              return
+            }
             this.show(this.model, this.billType, this.prefixNo)
           }
         })
+      },
+      loadPoReceivingSummary (poNo) {
+        if (!poNo) return
+        bomHttp.get(`/api/erp-v2/purchase-orders/${encodeURIComponent(poNo)}/receiving`).then(r => {
+          const d = (r && r.data) || {}
+          this.poReceiveItems = (d.items || []).map(it => ({ ...it, receive_qty: Number(it.pending_qty || 0) }))
+          this.poReceiveBatches = d.batches || []
+          if (this.billType === '采购入库') {
+            this.mergePoProgressIntoInRows()
+          }
+        }).catch(() => {})
+      },
+      mergePoProgressIntoInRows () {
+        if (!Array.isArray(this.dataSource) || !this.dataSource.length || !Array.isArray(this.poReceiveItems) || !this.poReceiveItems.length) return
+        const byCode = {}
+        const byName = {}
+        this.poReceiveItems.forEach(it => {
+          if (it.bar_code) byCode[String(it.bar_code)] = it
+          if (it.material_name) byName[String(it.material_name)] = it
+        })
+        this.dataSource.forEach(row => {
+          if (!row || (!row.barCode && !row.name)) return
+          const matched = (row.barCode && byCode[String(row.barCode)]) || (row.name && byName[String(row.name)])
+          if (matched) {
+            this.$set(row, '_poOrderedQty', Math.round(Number(matched.ordered_qty || 0)))
+            this.$set(row, '_poReceivedQty', Math.round(Number(matched.received_qty || 0)))
+            this.$set(row, '_poPendingQty', Math.round(Number(matched.pending_qty || 0)))
+            if ((row.stock == null || Number(row.stock) === 0) && Number(matched.live_stock || 0) > 0) {
+              this.$set(row, 'stock', Math.round(Number(matched.live_stock)))
+            }
+          }
+        })
+      },
+      openDetailReceiveModal () {
+        if (!this.model || !this.model.number) return
+        this.detailReceiveVisible = true
+        this.detailReceiveForm = {
+          depot_id: undefined,
+          auto_approve: true,
+          tracking_no: this.model.trackingNo || '',
+          remark: ''
+        }
+        this.loadPoReceivingSummary(this.model.number)
+        bomHttp.get('/api/erp-bom/depots').then(r => {
+          const depots = ((r && r.data && r.data.items) || []).filter(x => x.depot_type !== 'PLATFORM')
+          this.detailReceiveDepots = depots
+          const rawDef = depots.find(x => x.depot_type === 'RAW') || depots[0]
+          if (rawDef) {
+            this.detailReceiveForm.depot_id = rawDef.id
+            this.loadDetailReceiveLocations(rawDef.id)
+          }
+        }).catch(() => {})
+      },
+      loadDetailReceiveLocations (depotId) {
+        if (!depotId) {
+          this.detailReceiveLocations = []
+          return
+        }
+        bomHttp.get('/api/erp-v2/depot-locations', { params: { depot_id: depotId, enabled: '1' } })
+          .then(r => { this.detailReceiveLocations = (r && r.data && r.data.items) || [] })
+          .catch(() => { this.detailReceiveLocations = [] })
+      },
+      onDetailReceiveDepotChange (depotId) {
+        this.loadDetailReceiveLocations(depotId)
+        ;(this.poReceiveItems || []).forEach(it => {
+          this.$set(it, 'shelf_position', undefined)
+        })
+      },
+      submitDetailReceive () {
+        if (!this.detailReceiveForm.depot_id) return this.$message.warning('请选择入库仓库')
+        const items = (this.poReceiveItems || [])
+          .filter(it => Number(it.receive_qty || 0) > 0)
+          .map(it => ({
+            po_item_id: it.id,
+            material_id: it.material_id,
+            receive_qty: Number(it.receive_qty),
+            shelf_position: (it.shelf_position || '').trim()
+          }))
+        if (!items.length) return this.$message.warning('请至少填写一项大于 0 的本次实收数量')
+        this.detailReceiveSaving = true
+        bomHttp.post(`/api/erp-v2/purchase-orders/${encodeURIComponent(this.model.number)}/partial-receive`, {
+          ...this.detailReceiveForm,
+          items
+        }).then(r => {
+          const d = (r && r.data) || {}
+          this.$message.success(`收货成功，已生成入库单 ${d.created_in_bill_no || ''}`)
+          this.detailReceiveVisible = false
+          this.$emit('ok')
+          this.show(this.model, this.billType, this.prefixNo)
+        }).catch(e => {
+          this.$message.error(bomErrMsg(e, '收货提交失败'))
+        }).finally(() => {
+          this.detailReceiveSaving = false
+        })
+      },
+      printPurchaseInLabels () {
+        const rows = (this.dataSource || []).filter(r => r && (r.barCode || r.name))
+        if (!rows.length) return this.$message.warning('当前入库单没有可打印标签的物料')
+        const posByCode = {}
+        ;(this.poReceiveItems || []).forEach(it => {
+          if (it.bar_code) posByCode[String(it.bar_code)] = it.shelf_position || ''
+        })
+        const ok = printMaterialLabels(rows.map(r => ({
+          bar_code: r.barCode || '',
+          material_name: r.name || '',
+          standard: r.standard || '',
+          shelf_position: r.position || posByCode[String(r.barCode || '')] || '',
+          qty: r.operNumber,
+          unit: r.unit || 'PCS',
+          depot_name: r.depotName || ''
+        })))
+        if (!ok) this.$message.warning('浏览器拦截了打印窗口，请允许弹窗后重试')
       },
       formatExecStatus(val) {
         const key = String(val)
@@ -2051,7 +2328,11 @@
         this.modalStyle = ''
       },
       myHandleDetail(billNumber) {
-        findBillDetailByNumber({ number: billNumber }).then((res) => {
+        const v2k = this.resolveV2OrderKind(billNumber)
+        const reqP = v2k
+          ? getAction('/api/erp-v2/orders/by-number', { number: billNumber })
+          : findBillDetailByNumber({ number: billNumber })
+        reqP.then((res) => {
           if (res && res.code === 200) {
             let type = res.data.type === "其它"? "":res.data.type
             this.show(res.data, res.data.subType + type);
@@ -2112,7 +2393,7 @@
           list.push(item)
         }
         let organName = this.model.organName? '会员卡号' + this.model.organName: ''
-        let tip = organName + ' ' + '单据日期：' + this.model.operTimeStr + ' ' + '单据编号：' + this.model.number
+        let tip = organName + ' ' + '单据日期：' + this.model.operTimeStr + ' ' + '业务单号：' + this.model.number
         exportXlsPost(this.billType + '_' + this.model.number, '单据导出', head, tip, list)
       },
       //请购单
@@ -2163,7 +2444,7 @@
           list.push(item)
         }
         let organName = this.model.organName? this.model.organName: ''
-        let tip = organType + organName + ' ' + '单据日期：' + this.model.operTimeStr + ' ' + '单据编号：' + this.model.number
+        let tip = organType + organName + ' ' + '单据日期：' + this.model.operTimeStr + ' ' + '业务单号：' + this.model.number
         exportXlsPost(this.billType + '_' + this.model.number, '单据导出', head, tip, list)
       },
       //采购入库|采购退货出库|销售出库|销售退货入库
@@ -2185,7 +2466,7 @@
         }
         let organName = this.model.organName? this.model.organName: ''
         let linkNumber = this.model.linkNumber? this.model.linkNumber: ''
-        let tip = organType + organName + ' ' + '单据日期：' + this.model.operTimeStr + ' ' + '单据编号：' +
+        let tip = organType + organName + ' ' + '单据日期：' + this.model.operTimeStr + ' ' + '业务单号：' +
           this.model.number + '' + '关联单号：' + linkNumber
         exportXlsPost(this.billType + '_' + this.model.number, '单据导出', head, tip, list)
       },
@@ -2207,7 +2488,7 @@
           list.push(item)
         }
         let organName = this.model.organName? this.model.organName: ''
-        let tip = organType + organName + ' ' + '单据日期：' + this.model.operTimeStr + ' ' + '单据编号：' + this.model.number
+        let tip = organType + organName + ' ' + '单据日期：' + this.model.operTimeStr + ' ' + '业务单号：' + this.model.number
         exportXlsPost(this.billType + '_' + this.model.number, '单据导出', head, tip, list)
       },
       //调拨出库
@@ -2221,7 +2502,7 @@
             ds.sku, ds.operNumber, ds.unitPrice, ds.allPrice, ds.remark)
           list.push(item)
         }
-        let tip = '单据日期：' + this.model.operTimeStr + ' ' + '单据编号：' + this.model.number
+        let tip = '单据日期：' + this.model.operTimeStr + ' ' + '业务单号：' + this.model.number
         exportXlsPost(this.billType + '_' + this.model.number, '单据导出', head, tip, list)
       },
       //组装单|拆卸单
@@ -2235,7 +2516,7 @@
             ds.sku, ds.operNumber, ds.unitPrice, ds.allPrice, ds.remark)
           list.push(item)
         }
-        let tip = '单据日期：' + this.model.operTimeStr + ' ' + '单据编号：' + this.model.number
+        let tip = '单据日期：' + this.model.operTimeStr + ' ' + '业务单号：' + this.model.number
         exportXlsPost(this.billType + '_' + this.model.number, '单据导出', head, tip, list)
       },
       //盘点复盘
@@ -2250,7 +2531,7 @@
           list.push(item)
         }
         let linkNumber = this.model.linkNumber? this.model.linkNumber: ''
-        let tip = '单据日期：' + this.model.operTimeStr + ' ' + '单据编号：' + this.model.number + '' + '关联单号：' + linkNumber
+        let tip = '单据日期：' + this.model.operTimeStr + ' ' + '业务单号：' + this.model.number + '' + '关联单号：' + linkNumber
         exportXlsPost(this.billType + '_' + this.model.number, '单据导出', head, tip, list)
       }
     }
