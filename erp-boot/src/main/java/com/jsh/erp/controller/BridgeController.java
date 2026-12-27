@@ -209,12 +209,13 @@ public class BridgeController {
     @GetMapping("/materials/search")
     public BaseResponseInfo searchMaterials(@RequestParam(value = "q", required = false) String q,
                                             @RequestParam(value = "depotId", required = false) Long depotId,
+                                            @RequestParam(value = "materialType", required = false) String materialType,
                                             @RequestParam(value = "limit", defaultValue = "30") Integer limit) {
         BaseResponseInfo res = new BaseResponseInfo();
         try {
             int safeLimit = Math.min(Math.max(limit == null ? 30 : limit, 1), 100);
             List<MaterialVo4Unit> list = materialService.findBySelectWithBarCode(
-                    null, q, null, null, null, null, null, null, null, null, null, 0, safeLimit);
+                    null, q, null, null, null, null, null, null, null, null, null, StringUtil.toNull(materialType), 0, safeLimit);
             List<Map<String, Object>> rows = new ArrayList<>();
             if (list != null) {
                 for (MaterialVo4Unit m : list) {

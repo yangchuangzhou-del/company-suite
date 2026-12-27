@@ -95,7 +95,7 @@
     </insert>
     <update id="batchDeleteMaterialCategoryByIds">
        update jsh_material_category
-       set update_time=#{updateTime},delete_flag='1'
+       set update_time=#{updateTime},delete_flag='1', is_valid=1
        where id in (
         <foreach collection="ids" item="id" separator=",">
             #{id}

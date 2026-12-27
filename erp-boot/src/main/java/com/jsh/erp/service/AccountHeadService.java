@@ -53,6 +53,8 @@ public class AccountHeadService {
     private AccountItemMapperEx accountItemMapperEx;
     @Resource
     private AccountMapper accountMapper;
+    @Resource
+    private SequenceService sequenceService;
 
     public AccountHead getAccountHead(long id) throws Exception {
         AccountHead result=null;
@@ -250,24 +252,29 @@ public class AccountHeadService {
 
     @Transactional(value = "transactionManager", rollbackFor = Exception.class)
     public int batchSetStatus(String status, String accountHeadIds)throws Exception {
+        return batchSetStatus(status, accountHeadIds, null);
+    }
+
+    @Transactional(value = "transactionManager", rollbackFor = Exception.class)
+    public int batchSetStatus(String status, String accountHeadIds, String auditRemark)throws Exception {
         int result = 0;
         List<Long> ahIds = new ArrayList<>();
         List<String> noList = new ArrayList<>();
         List<Long> ids = StringUtil.strToLongList(accountHeadIds);
+        String trimmedAuditRemark = auditRemark == null ? "" : auditRemark.trim();
+        if ("4".equals(status) && trimmedAuditRemark.isEmpty()) {
+            throw new BusinessRunTimeException(ExceptionConstants.ACCOUNT_HEAD_UN_AUDIT_TO_AUDIT_FAILED_CODE,
+                    "审核不通过时必须填写不通过原因！");
+        }
         for(Long id: ids) {
             AccountHead accountHead = getAccountHead(id);
             if("0".equals(status)){
-                //进行反审核操作
-                if("1".equals(accountHead.getStatus())) {
-                    ahIds.add(id);
-                    noList.add(accountHead.getBillNo());
-                } else {
-                    throw new BusinessRunTimeException(ExceptionConstants.ACCOUNT_HEAD_AUDIT_TO_UN_AUDIT_FAILED_CODE,
-                            String.format(ExceptionConstants.ACCOUNT_HEAD_AUDIT_TO_UN_AUDIT_FAILED_MSG));
-                }
-            } else if("1".equals(status)){
-                //进行审核操作
-                if("0".equals(accountHead.getStatus())) {
+                // 系统已全局移除反审核功能
+                throw new BusinessRunTimeException(ExceptionConstants.ACCOUNT_HEAD_AUDIT_TO_UN_AUDIT_FAILED_CODE,
+                        "系统已移除反审核功能！");
+            } else if("1".equals(status) || "4".equals(status)){
+                //进行审核通过(1)或审核不通过(4)操作
+                if("0".equals(accountHead.getStatus()) || "4".equals(accountHead.getStatus())) {
                     ahIds.add(id);
                     noList.add(accountHead.getBillNo());
                 } else {
@@ -279,14 +286,19 @@ public class AccountHeadService {
         if(!ahIds.isEmpty()) {
             AccountHead accountHead = new AccountHead();
             accountHead.setStatus(status);
+            if ("4".equals(status)) {
+                accountHead.setAuditRemark(trimmedAuditRemark.length() > 500 ? trimmedAuditRemark.substring(0, 500) : trimmedAuditRemark);
+            } else if ("1".equals(status)) {
+                accountHead.setAuditRemark("");
+            }
             AccountHeadExample example = new AccountHeadExample();
             example.createCriteria().andIdIn(ahIds);
             result = accountHeadMapper.updateByExampleSelective(accountHead, example);
             //记录日志
-            if(!noList.isEmpty() && ("0".equals(status) || "1".equals(status))) {
-                String statusStr = status.equals("1")?"[审核]":"[反审核]";
+            if(!noList.isEmpty() && ("1".equals(status) || "4".equals(status))) {
+                String prefix = "4".equals(status) ? "[审核不通过:" + trimmedAuditRemark + "]" : "[审核]";
                 logService.insertLog("财务单据",
-                        new StringBuffer(statusStr).append(String.join(", ", noList)).toString(),
+                        new StringBuffer(prefix).append(String.join(", ", noList)).toString(),
                         ((ServletRequestAttributes) RequestContextHolder.getRequestAttributes()).getRequest());
             }
         } else {
@@ -298,6 +310,17 @@ public class AccountHeadService {
     @Transactional(value = "transactionManager", rollbackFor = Exception.class)
     public void addAccountHeadAndDetail(String beanJson, String rows, HttpServletRequest request) throws Exception {
         AccountHead accountHead = JSONObject.parseObject(beanJson, AccountHead.class);
+        if (StringUtil.isEmpty(accountHead.getBillNo())) {
+            String t = accountHead.getType();
+            String pfx = "CW";
+            if ("收款".equals(t)) pfx = "SK";
+            else if ("付款".equals(t)) pfx = "FK";
+            else if ("收入".equals(t)) pfx = "SR";
+            else if ("支出".equals(t)) pfx = "ZC";
+            else if ("转账".equals(t)) pfx = "ZZ";
+            else if ("收预付款".equals(t)) pfx = "SYF";
+            accountHead.setBillNo(pfx + sequenceService.buildOnlyNumber());
+        }
         //校验单号是否重复
         if(checkIsBillNoExist(0L, accountHead.getBillNo())>0) {
             throw new BusinessRunTimeException(ExceptionConstants.ACCOUNT_HEAD_BILL_NO_EXIST_CODE,
@@ -322,6 +345,7 @@ public class AccountHeadService {
         }
         User userInfo=userService.getCurrentUser();
         accountHead.setCreator(userInfo==null?null:userInfo.getId());
+        accountHead.setBillTime(new Date());
         if(StringUtil.isEmpty(accountHead.getStatus())) {
             accountHead.setStatus(BusinessConstants.BILLS_STATUS_UN_AUDIT);
         }
@@ -348,6 +372,17 @@ public class AccountHeadService {
     @Transactional(value = "transactionManager", rollbackFor = Exception.class)
     public void updateAccountHeadAndDetail(String beanJson, String rows, HttpServletRequest request) throws Exception {
         AccountHead accountHead = JSONObject.parseObject(beanJson, AccountHead.class);
+        if (StringUtil.isEmpty(accountHead.getBillNo())) {
+            String t = accountHead.getType();
+            String pfx = "CW";
+            if ("收款".equals(t)) pfx = "SK";
+            else if ("付款".equals(t)) pfx = "FK";
+            else if ("收入".equals(t)) pfx = "SR";
+            else if ("支出".equals(t)) pfx = "ZC";
+            else if ("转账".equals(t)) pfx = "ZZ";
+            else if ("收预付款".equals(t)) pfx = "SYF";
+            accountHead.setBillNo(pfx + sequenceService.buildOnlyNumber());
+        }
         //校验单号是否重复
         if(checkIsBillNoExist(accountHead.getId(), accountHead.getBillNo())>0) {
             throw new BusinessRunTimeException(ExceptionConstants.ACCOUNT_HEAD_BILL_NO_EXIST_CODE,

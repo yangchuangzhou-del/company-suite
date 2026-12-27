@@ -24,8 +24,8 @@
         <a-form layout="inline" @keyup.enter.native="searchQuery">
           <a-row :gutter="24">
             <a-col :md="6" :sm="24">
-              <a-form-item label="单据编号" :labelCol="{span: 5}" :wrapperCol="{span: 18, offset: 1}">
-                <a-input placeholder="请输入单据编号查询" v-model="queryParam.number"></a-input>
+              <a-form-item :label="billNoLabel" :labelCol="{span: 5}" :wrapperCol="{span: 18, offset: 1}">
+                <a-input :placeholder="'请输入' + billNoLabel + '查询'" v-model="queryParam.number"></a-input>
               </a-form-item>
             </a-col>
             <a-col :md="6" :sm="24">
@@ -34,7 +34,7 @@
               </a-form-item>
             </a-col>
             <a-col :md="6" :sm="24">
-              <a-form-item label="单据日期" :labelCol="labelCol" :wrapperCol="wrapperCol">
+              <a-form-item label="创建时间" :labelCol="labelCol" :wrapperCol="wrapperCol">
                 <a-range-picker
                   style="width: 100%"
                   v-model="queryParam.createTimeRange"
@@ -75,15 +75,9 @@
         <template slot="customRenderStatus" slot-scope="text, record">
           <template v-if="!queryParam.purchaseStatus">
             <a-tag v-if="record.status === '0'" color="red">未审核</a-tag>
-            <a-tag v-if="record.status === '1'" color="green">已审核</a-tag>
-            <a-tag v-if="record.status === '2' && queryParam.subType === '请购单'" color="cyan">完成采购</a-tag>
-            <a-tag v-if="record.status === '2' && queryParam.subType === '采购订单'" color="cyan">完成采购</a-tag>
-            <a-tag v-if="record.status === '2' && queryParam.subType === '销售订单'" color="cyan">完成销售</a-tag>
-            <a-tag v-if="record.status === '3' && queryParam.subType === '请购单'" color="blue">部分采购</a-tag>
-            <a-tag v-if="record.status === '3' && queryParam.subType === '采购订单'" color="blue">部分采购</a-tag>
-            <a-tag v-if="record.status === '3' && queryParam.subType === '销售订单'" color="blue">部分销售</a-tag>
-            <a-tag v-if="record.status === '2' && (queryParam.subType === '采购'||queryParam.subType === '销售')" color="green">已审核</a-tag>
-            <a-tag v-if="record.status === '3' && (queryParam.subType === '采购'||queryParam.subType === '销售')" color="green">已审核</a-tag>
+            <a-tag v-else-if="record.status === '1' && record.execStatus == 2" color="cyan">已完成</a-tag>
+            <a-tag v-else-if="record.status === '1' && record.execStatus == 1" color="blue">部分执行</a-tag>
+            <a-tag v-else-if="record.status === '1'" color="green">已审核</a-tag>
           </template>
           <template v-if="queryParam.purchaseStatus">
             <a-tag v-if="record.purchaseStatus === '0'" color="red">未采购</a-tag>
@@ -150,7 +144,8 @@
           materialParam: "",
           type: "",
           subType: "",
-          status: ""
+          status: "",
+          execStatus: ""
         },
         labelCol: {
           xs: { span: 24 },
@@ -163,7 +158,7 @@
         // 表头
         columns: [
           { title: '', dataIndex: 'organName',width:120, ellipsis:true},
-          { title: '单据编号', dataIndex: 'number',width:130,
+          { title: '业务单号', dataIndex: 'number',width:130,
             scopedSlots: { customRender: 'numberCustomRender' },
           },
           { title: '商品信息', dataIndex: 'materialsList',width:280, ellipsis:true,
@@ -173,7 +168,7 @@
               }
             }
           },
-          { title: '单据日期', dataIndex: 'operTimeStr',width:145},
+          { title: '创建时间', dataIndex: 'createTimeStr',width:145},
           { title: '操作员', dataIndex: 'userName',width:70},
           { title: '数量', dataIndex: 'materialCount',width:60},
           { title: '金额合计', dataIndex: 'totalPrice',width:70},
@@ -214,17 +209,43 @@
     computed: {
       getType: function () {
         return 'radio';
+      },
+      billNoLabel () {
+        const map = {
+          '请购单': '请购单号',
+          '采购订单': '采购单号',
+          '采购': '入库单号',
+          '采购入库': '入库单号',
+          '销售订单': '销售单号',
+          '销售': '出库单号',
+          '销售出库': '出库单号'
+        }
+        return map[this.queryParam.subType] || '业务单号'
       }
     },
     created() {
     },
     methods: {
+      getV2Kind(subType) {
+        if (subType === '请购单') return 'purchase-apply'
+        if (subType === '采购订单') return 'purchase-order'
+        if (subType === '销售订单') return 'sale-order'
+        return null
+      },
       show(type, subType, organType, status) {
         this.selectType = 'list'
         this.showType = 'basic'
+        const v2k = this.getV2Kind(subType)
+        this.url.list = v2k ? `/api/erp-v2/orders/${v2k}/list` : '/depotHead/list'
         this.queryParam.type = type
         this.queryParam.subType = subType
-        this.queryParam.status = status
+        if (status === '1,3') {
+          this.queryParam.status = '1'
+          this.queryParam.execStatus = '0,1'
+        } else {
+          this.queryParam.status = status
+          this.queryParam.execStatus = ''
+        }
         this.model = Object.assign({}, {});
         this.visible = true;
         this.selectedDetailRowKeys = []
@@ -234,9 +255,18 @@
       purchaseShow(type, subType, organType, status, purchaseStatus) {
         this.selectType = 'list'
         this.showType = 'purchase'
+        const v2k = this.getV2Kind(subType)
+        this.url.list = v2k ? `/api/erp-v2/orders/${v2k}/list` : '/depotHead/list'
         this.queryParam.type = type
         this.queryParam.subType = subType
-        this.queryParam.status = status
+        if (status === '1,3') {
+          this.queryParam.status = '1'
+          // 请购单审核通过后会自动转采购订单(execStatus=2)，手工补录采购订单关联请购单时需允许查出全部已审核请购单
+          this.queryParam.execStatus = subType === '请购单' ? '' : '0,1'
+        } else {
+          this.queryParam.status = status
+          this.queryParam.execStatus = ''
+        }
         this.queryParam.purchaseStatus = purchaseStatus
         this.model = Object.assign({}, {});
         this.visible = true;
@@ -245,9 +275,19 @@
         this.loadData(1)
       },
       initColumns(subType, organType) {
+        const noLabelMap = {
+          '请购单': '请购单号',
+          '采购订单': '采购单号',
+          '采购': '入库单号',
+          '销售订单': '销售单号',
+          '销售': '出库单号'
+        }
         for(let i=0; i<this.columns.length; i++) {
           if (this.columns[i].dataIndex === 'organName') {
             this.columns[i].title = organType
+          }
+          if (this.columns[i].dataIndex === 'number') {
+            this.columns[i].title = noLabelMap[subType] || '业务单号'
           }
         }
         if(subType === '请购单') {
@@ -265,7 +305,11 @@
         }
       },
       myHandleDetail(record) {
-        findBillDetailByNumber({ number: record.number }).then((res) => {
+        const num = (record && record.number) || ''
+        const reqPromise = (num.indexOf('QGD') === 0 || num.indexOf('CGDD') === 0 || num.indexOf('XSDD') === 0)
+          ? getAction('/api/erp-v2/orders/by-number', { number: num })
+          : findBillDetailByNumber({ number: num })
+        reqPromise.then((res) => {
           if (res && res.code === 200) {
             let type = res.data.depotHeadType
             type = type.replace('其它','')
@@ -358,7 +402,9 @@
             linkType: this.showType
           }
           this.loading = true;
-          getAction('/depotItem/getDetailList', param).then((res) => {
+          const v2k = this.getV2Kind(this.queryParam.subType)
+          const itemUrl = v2k ? `/api/erp-v2/orders/${v2k}/items` : '/depotItem/getDetailList'
+          getAction(itemUrl, param).then((res) => {
             if (res.code===200) {
               let list = res.data.rows;
               let listEx = []
@@ -399,7 +445,8 @@
         this.queryParam = {
           type: this.queryParam.type,
           subType: this.queryParam.subType,
-          status: "1,3"
+          status: "1",
+          execStatus: "0,1"
         }
         this.loadData(1);
       },

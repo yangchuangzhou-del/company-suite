@@ -25,45 +25,28 @@
     <a-spin :spinning="confirmLoading">
       <a-form :form="form">
         <a-row class="form-row" :gutter="24">
-          <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="供应商" data-step="1" data-title="供应商"
-              data-intro="供应商必须选择，如果发现需要选择的供应商尚未录入，可以在下拉框中点击新增供应商进行录入">
-              <a-select placeholder="请选择供应商" v-decorator="[ 'organId', validatorRules.organId ]"
+          <a-col :lg="6" :md="12" :sm="24" v-show="false">
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="默认供应商">
+              <a-select placeholder="默认供应商(各行可单独指定)" allowClear v-decorator="[ 'organId', validatorRules.organId ]"
                 :dropdownMatchSelectWidth="false" showSearch optionFilterProp="children" @search="handleSearchSupplier">
-                <div slot="dropdownRender" slot-scope="menu">
-                  <v-nodes :vnodes="menu" />
-                  <a-divider style="margin: 4px 0;" />
-                  <div v-if="quickBtn.vendor" class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="addSupplier"><a-icon type="plus" /> 新增供应商</div>
-                  <div class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="initSupplier(0)"><a-icon type="reload" /> 刷新列表</div>
-                </div>
                 <a-select-option v-for="(item,index) in supList" :key="index" :value="item.id">
                   {{ item.supplier }}
                 </a-select-option>
               </a-select>
             </a-form-item>
           </a-col>
-          <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
-              <j-date v-decorator="['operTime', validatorRules.operTime]" :show-time="true"/>
+          <a-col :lg="6" :md="12" :sm="24" v-show="action !== 'add'">
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="采购单号">
+              <a-input placeholder="请输入采购单号" v-decorator.trim="[ 'number', validatorRules.number ]" :readOnly="true" />
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号" data-step="2" data-title="单据编号"
-              data-intro="单据编号自动生成、自动累加、开头是单据类型的首字母缩写，累加的规则是每次打开页面会自动占用一个新的编号">
-              <a-input placeholder="请输入单据编号" v-decorator.trim="[ 'number', validatorRules.number ]" />
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联请购单">
+              <a-input-search placeholder="请选择关联请购单（选填）" v-decorator="[ 'linkApply' ]" @search="onSearchLinkApply" :readOnly="true"/>
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联请购单" data-step="3" data-title="关联请购单"
-                         data-intro="采购订单单据可以通过关联请购单来选择已录入的请购单，选择之后会自动加载请购单的内容，
-              提交之后原来的请购单会对应的改变单据状态。另外本系统支持分批多次关联">
-              <a-input-search placeholder="请选择关联请购单" v-decorator="[ 'linkApply' ]" @search="onSearchLinkApply" :readOnly="true"/>
-            </a-form-item>
-          </a-col>
-          <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item v-if="purchaseBySaleFlag" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联订单" data-step="3" data-title="关联订单"
-                         data-intro="采购订单单据可以通过关联订单来选择已录入的销售订单，选择之后会自动加载订单的内容，
-              提交之后原来的销售订单会对应的改变单据状态。另外本系统支持分批多次关联">
+            <a-form-item v-if="purchaseBySaleFlag" :labelCol="labelCol" :wrapperCol="wrapperCol" label="关联订单">
               <a-input-search placeholder="请选择关联销售订单" v-decorator="[ 'linkNumber' ]" @search="onSearchLinkNumber" :readOnly="true"/>
             </a-form-item>
           </a-col>
@@ -74,7 +57,7 @@
           :columns="materialTable.columns"
           :dataSource="materialTable.dataSource"
           :minWidth="minWidth"
-          :maxHeight="300"
+          :maxHeight="360"
           :rowNumber="false"
           :rowSelection="true"
           :actionButton="rowCanEdit"
@@ -83,91 +66,52 @@
           @valueChange="onValueChange"
           @added="onAdded"
           @deleted="onDeleted">
-          <template #buttonAfter>
-            <a-row v-if="rowCanEdit" :gutter="24" style="float:left;padding-bottom:5px;padding-right:8px" data-step="4" data-title="扫码录入" data-intro="此功能支持扫码枪扫描商品条码进行录入">
-              <a-col v-if="scanStatus" :md="6" :sm="24">
-                <a-button @click="scanEnter">扫码录入</a-button>
-              </a-col>
-              <a-col v-if="!scanStatus" :md="16" :sm="24" style="padding: 0 8px 0 12px">
-                <a-input placeholder="请扫描商品条码并回车" v-model="scanBarCode" @pressEnter="scanPressEnter" ref="scanBarCode"/>
-              </a-col>
-              <a-col v-if="!scanStatus" :md="6" :sm="24" style="padding: 0px 12px 0 0">
-                <a-button @click="stopScan">收起扫码</a-button>
-              </a-col>
-            </a-row>
-            <a-row :gutter="24" style="float:left;padding-bottom: 5px;">
-              <a-col :md="24" :sm="24">
-                <a-button @click="handleHistoryBillList"><a-icon type="history" />历史单据</a-button>
-              </a-col>
-            </a-row>
-            <a-row v-if="rowCanEdit" :gutter="24" style="float:left;padding-bottom: 5px;padding-left:20px;">
-              <a-button icon="import" @click="onImport(prefixNo)">导入明细</a-button>
-            </a-row>
-          </template>
         </j-editable-table>
-        <a-row class="form-row" :gutter="24">
+        <a-row class="form-row" :gutter="24" v-show="false">
           <a-col :lg="24" :md="24" :sm="24">
             <a-form-item :labelCol="labelCol" :wrapperCol="{xs: { span: 24 },sm: { span: 24 }}" label="">
               <a-textarea :rows="1" placeholder="请输入备注" v-decorator="[ 'remark' ]" style="margin-top:8px;"/>
             </a-form-item>
           </a-col>
         </a-row>
-        <a-row class="form-row" :gutter="24">
+        <a-row class="form-row" :gutter="24" v-show="false">
           <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="优惠率" data-step="5" data-title="优惠率"
-                         data-intro="针对单据明细中商品总金额进行优惠的比例">
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="优惠率">
               <a-input style="width:80%;" placeholder="请输入优惠率" v-decorator.trim="[ 'discount' ]" suffix="%" @change="onChangeDiscount"/>
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="付款优惠" data-step="6" data-title="付款优惠"
-                         data-intro="针对单据明细中商品总金额进行优惠的金额">
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="付款优惠">
               <a-input placeholder="请输入付款优惠" v-decorator.trim="[ 'discountMoney' ]" @change="onChangeDiscountMoney"/>
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="优惠后金额" data-step="7" data-title="优惠后金额"
-                         data-intro="针对单据明细中商品总金额进行优惠后的金额">
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="优惠后金额">
               <a-input placeholder="请输入优惠后金额" v-decorator.trim="[ 'discountLastMoney' ]" :readOnly="true"/>
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24"></a-col>
         </a-row>
-        <a-row class="form-row" :gutter="24">
+        <a-row class="form-row" :gutter="24" v-show="false">
           <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="结算账户" data-step="8" data-title="结算账户"
-                         data-intro="如果在下拉框中选择多账户，则可以通过多个结算账户进行结算">
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="结算账户">
               <a-select style="width:80%;" placeholder="请选择结算账户" v-decorator="[ 'accountId' ]"
                         :dropdownMatchSelectWidth="false" allowClear @select="selectAccount">
-                <div slot="dropdownRender" slot-scope="menu">
-                  <v-nodes :vnodes="menu" />
-                  <a-divider style="margin: 4px 0;" />
-                  <div v-if="quickBtn.account" class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="addAccount"><a-icon type="plus" /> 新增</div>
-                  <div class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="initAccount(0)"><a-icon type="reload" /> 刷新</div>
-                </div>
                 <a-select-option v-for="(item,index) in accountList" :key="index" :value="item.id">
                   {{ item.name }}
                 </a-select-option>
               </a-select>
-              <a-tooltip title="多账户明细">
-                <a-button type="default" icon="folder" style="margin-left: 8px;" size="small" v-show="manyAccountBtnStatus" @click="handleManyAccount"/>
-              </a-tooltip>
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="支付订金" data-step="9" data-title="支付订金"
-                         data-intro="填写订金之后，在采购入库单会自动计算扣除订金">
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="支付订金">
               <a-input placeholder="请输入支付订金" v-decorator.trim="[ 'changeAmount', validatorRules.price ]" @change="onChangeChangeAmount"/>
             </a-form-item>
           </a-col>
-          <a-col :lg="6" :md="12" :sm="24">
-          </a-col>
-          <a-col :lg="6" :md="12" :sm="24">
-          </a-col>
         </a-row>
-        <a-row class="form-row" :gutter="24">
+        <a-row class="form-row" :gutter="24" style="margin-top: 12px;">
           <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="附件" data-step="10" data-title="附件" data-intro="可以上传与单据相关的图片、文档，支持多个文件">
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="附件">
               <j-upload v-model="fileList" bizPath="bill"></j-upload>
             </a-form-item>
           </a-col>
@@ -200,6 +144,7 @@
   import { JEditableTableMixin } from '@/mixins/JEditableTableMixin'
   import { BillModalMixin } from '../mixins/BillModalMixin'
   import { findBillDetailByNumber, getCurrentSystemConfig } from '@/api/api'
+  import { getAction, httpAction } from '@/api/manage'
   import { getMpListShort, changeListFmtMinus,handleIntroJs } from "@/utils/util"
   import JUpload from '@/components/jeecg/JUpload'
   import JDate from '@/components/jeecg/JDate'
@@ -257,9 +202,10 @@
           dataSource: [],
           columns: [
             { title: '', key: 'hiddenKey', width: '1%', type: FormTypes.hidden },
-            { title: '条码', key: 'barCode', width: '12%', type: FormTypes.popupJsh, kind: 'material', multi: true,
+            { title: '条码', key: 'barCode', width: '12%', type: FormTypes.popupJsh, kind: 'material', materialType: 'MATERIAL', multi: true,
               validateRules: [{ required: true, message: '${title}不能为空' }]
             },
+            { title: '供应商', key: 'rowOrganId', width: '10%', type: FormTypes.select, allowSearch: true, placeholder: '请选择供应商(选填)', options: [] },
             { title: '名称', key: 'name', width: '10%', type: FormTypes.normal },
             { title: '规格', key: 'standard', width: '9%', type: FormTypes.normal },
             { title: '型号', key: 'model', width: '9%', type: FormTypes.normal },
@@ -274,14 +220,17 @@
             { title: '多属性', key: 'sku', width: '9%', type: FormTypes.normal },
             { title: '原数量', key: 'preNumber', width: '4%', type: FormTypes.normal },
             { title: '已采购', key: 'finishNumber', width: '4%', type: FormTypes.normal },
-            { title: '数量', key: 'operNumber', width: '5%', type: FormTypes.inputNumber, statistics: true,
-              validateRules: [{ required: true, message: '${title}不能为空' }]
+            { title: '数量', key: 'operNumber', width: '5%', type: FormTypes.inputNumber, statistics: true, isInteger: true,
+              validateRules: [
+                { required: true, message: '${title}不能为空' },
+                { pattern: /^[1-9]\d*$/, message: '${title}必须为正整数' }
+              ]
             },
             { title: '单价', key: 'unitPrice', width: '5%', type: FormTypes.inputNumber },
             { title: '金额', key: 'allPrice', width: '5%', type: FormTypes.inputNumber, statistics: true },
-            { title: '税率', key: 'taxRate', width: '4%', type: FormTypes.inputNumber,placeholder: '%'},
-            { title: '税额', key: 'taxMoney', width: '5%', type: FormTypes.inputNumber, readonly: true, statistics: true },
-            { title: '价税合计', key: 'taxLastMoney', width: '7%', type: FormTypes.inputNumber, statistics: true },
+            { title: '税率', key: 'taxRate', width: '0%', type: FormTypes.hidden },
+            { title: '税额', key: 'taxMoney', width: '0%', type: FormTypes.hidden },
+            { title: '价税合计', key: 'taxLastMoney', width: '0%', type: FormTypes.hidden },
             { title: '备注', key: 'remark', width: '6%', type: FormTypes.input},
             { title: '关联id', key: 'linkId', width: '5%', type: FormTypes.hidden },
           ]
@@ -295,24 +244,39 @@
           },
           number:{
             rules: [
-              { required: true, message: '请输入单据编号!' }
+              { required: true, message: '请输入业务单号!' }
             ]
           },
           organId:{
-            rules: [
-              { required: true, message: '请选择供应商!' }
-            ]
+            rules: []
           }
         },
         url: {
-          add: '/depotHead/addDepotHeadAndDetail',
-          edit: '/depotHead/updateDepotHeadAndDetail',
-          detailList: '/depotItem/getDetailList',
+          add: '/api/erp-v2/orders/purchase-order/add',
+          edit: '/api/erp-v2/orders/purchase-order/edit',
+          detailList: '/api/erp-v2/orders/purchase-order/items',
           importExcelUrl: "/depotItem/importItemExcel",
         }
       }
     },
     created () {
+    },
+    watch: {
+      supList: {
+        immediate: true,
+        handler (list) {
+          const opts = (list || []).map(s => ({
+            label: s.supplier,
+            title: s.supplier,
+            text: s.supplier,
+            value: String(s.id)
+          }))
+          const col = (this.materialTable.columns || []).find(c => c.key === 'rowOrganId')
+          if (col) {
+            this.$set(col, 'options', opts)
+          }
+        }
+      }
     },
     methods: {
       //调用完edit()方法之后会自动调用此方法
@@ -350,7 +314,7 @@
           }
           this.fileList = this.model.fileName
           this.$nextTick(() => {
-            this.form.setFieldsValue(pick(this.model,'organId', 'operTime', 'number', 'linkApply', 'linkNumber', 'remark',
+            this.form.setFieldsValue(pick(this.model,'organId', 'number', 'linkApply', 'linkNumber', 'remark',
             'discount','discountMoney','discountLastMoney','accountId','changeAmount'))
           });
           // 加载子表数据
@@ -406,6 +370,78 @@
         return {
           info: JSON.stringify(billMain),
           rows: JSON.stringify(detailArr),
+          _billMain: billMain,
+          _detailArr: detailArr
+        }
+      },
+      async request(formData) {
+        const billMain = formData._billMain || JSON.parse(formData.info || '{}')
+        const detailArr = formData._detailArr || JSON.parse(formData.rows || '[]')
+        const headerSup = billMain.organId ? String(billMain.organId) : ''
+
+        // 编辑已有采购订单：保持单据更新（不强校验供应商）
+        if (this.model.id) {
+          const fallbackSup = headerSup || (detailArr[0] && detailArr[0].rowOrganId ? String(detailArr[0].rowOrganId) : '')
+          billMain.organId = fallbackSup ? Number(fallbackSup) : null
+          this.confirmLoading = true
+          httpAction(this.url.edit, { info: JSON.stringify(billMain), rows: JSON.stringify(detailArr) }, 'put')
+            .then((res) => {
+              if (res.code === 200) {
+                this.$emit('ok')
+                this.confirmLoading = false
+                this.close()
+              } else {
+                this.$message.warning((res.data && res.data.message) || '保存失败')
+                this.confirmLoading = false
+              }
+            }).catch(() => { this.confirmLoading = false })
+          return
+        }
+
+        // 新增 / 转采购订单：严格逐行拆单，每条物料明细生成 1 张独立采购订单（绝不合并，不强校验供应商）
+        this.confirmLoading = true
+        try {
+          for (let idx = 0; idx < detailArr.length; idx++) {
+            const row = detailArr[idx]
+            const supId = (row.rowOrganId ? String(row.rowOrganId) : '') || headerSup || ''
+            let billNo = billMain.number
+            if (idx > 0) {
+              const seqRes = await getAction('/sequence/buildNumber')
+              if (seqRes && seqRes.code === 200 && seqRes.data && seqRes.data.defaultNumber) {
+                billNo = this.prefixNo + seqRes.data.defaultNumber
+              } else {
+                billNo = billMain.number + '-' + (idx + 1)
+              }
+            }
+            const rowTotal = Number(row.allPrice) || 0
+            const subMain = Object.assign({}, billMain, {
+              organId: supId ? Number(supId) : null,
+              number: billNo,
+              defaultNumber: billNo,
+              totalPrice: Number((0 - rowTotal).toFixed(2)),
+              discountMoney: idx === 0 ? billMain.discountMoney : 0,
+              discountLastMoney: Number(rowTotal.toFixed(2)),
+              changeAmount: idx === 0 ? billMain.changeAmount : 0
+            })
+            const res = await httpAction(this.url.add, {
+              info: JSON.stringify(subMain),
+              rows: JSON.stringify([row])
+            }, 'post')
+            if (!res || res.code !== 200) {
+              this.$message.warning((res && res.data && res.data.message) || '保存采购订单失败')
+              this.confirmLoading = false
+              return
+            }
+          }
+          if (detailArr.length > 1) {
+            this.$message.success('已为 ' + detailArr.length + ' 条物料分别生成独立采购订单（不合并）')
+          }
+          this.$emit('ok')
+          this.confirmLoading = false
+          this.close()
+        } catch (e) {
+          this.$message.error('保存采购订单异常')
+          this.confirmLoading = false
         }
       },
       handleHistoryBillList() {

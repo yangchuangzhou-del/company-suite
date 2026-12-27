@@ -1,271 +1,378 @@
-<!-- by 7527 18920 -->
 <template>
-  <a-row :gutter="24">
-    <a-col :md="24">
-      <a-card :style="cardStyle" :bordered="false">
-        <!-- 查询区域 -->
-        <div class="table-page-search-wrapper">
-          <!-- 搜索区域 -->
-          <a-form layout="inline" @keyup.enter.native="searchQuery">
-            <a-row :gutter="24">
-              <a-col :md="6" :sm="24">
-                <a-form-item label="单据编号" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-input placeholder="请输入单据编号" v-model="queryParam.billNo"></a-input>
-                </a-form-item>
-              </a-col>
-              <a-col :md="6" :sm="24">
-                <a-form-item label="单据日期" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-range-picker
-                    style="width:100%"
-                    v-model="queryParam.createTimeRange"
-                    format="YYYY-MM-DD"
-                    :placeholder="['开始时间', '结束时间']"
-                    @change="onDateChange"
-                    @ok="onDateOk"
-                  />
-                </a-form-item>
-              </a-col>
-              <a-col :md="6" :sm="24">
-                <a-form-item label="客户" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-select placeholder="请选择客户" showSearch allow-clear optionFilterProp="children" v-model="queryParam.organId" @search="handleSearchCustomer">
-                    <div slot="dropdownRender" slot-scope="menu">
-                      <v-nodes :vnodes="menu" />
-                      <a-divider style="margin: 4px 0;" />
-                      <div class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="initCustomer(0)"><a-icon type="reload" /> 刷新列表</div>
-                    </div>
-                    <a-select-option v-for="(item,index) in cusList" :key="index" :value="item.id">
-                      {{ item.supplier }}
-                    </a-select-option>
-                  </a-select>
-                </a-form-item>
-              </a-col>
-              <span style="float: left;overflow: hidden;" class="table-page-search-submitButtons">
-                <a-col :md="6" :sm="24">
-                  <a-button type="primary" @click="searchQuery">查询</a-button>
-                  <a-button style="margin-left: 8px" @click="searchReset">重置</a-button>
-                  <a @click="handleToggleSearch" style="margin-left: 8px">
-                    {{ toggleSearchStatus ? '收起' : '展开' }}
-                    <a-icon :type="toggleSearchStatus ? 'up' : 'down'"/>
-                  </a>
-                </a-col>
-              </span>
-            </a-row>
-            <template v-if="toggleSearchStatus">
-              <a-row :gutter="24">
-                <a-col :md="6" :sm="24">
-                  <a-form-item label="操作员" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-select placeholder="请选择操作员" showSearch allow-clear optionFilterProp="children" v-model="queryParam.creator">
-                      <a-select-option v-for="(item,index) in userList" :key="index" :value="item.id">
-                        {{ item.userName }}
-                      </a-select-option>
-                    </a-select>
-                  </a-form-item>
-                </a-col>
-                <a-col :md="6" :sm="24">
-                  <a-form-item label="财务人员" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-select placeholder="请选择财务人员" showSearch allow-clear optionFilterProp="children" v-model="queryParam.handsPersonId">
-                      <a-select-option v-for="(item,index) in personList" :key="index" :value="item.id">
-                        {{ item.name }}
-                      </a-select-option>
-                    </a-select>
-                  </a-form-item>
-                </a-col>
-                <a-col :md="6" :sm="24">
-                  <a-form-item label="收款账户" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-select placeholder="请选择收款账户" showSearch allow-clear optionFilterProp="children" v-model="queryParam.accountId">
-                      <a-select-option v-for="(item,index) in accountList" :key="index" :value="item.id">
-                        {{ item.name }}
-                      </a-select-option>
-                    </a-select>
-                  </a-form-item>
-                </a-col>
-                <a-col :md="6" :sm="24">
-                  <a-form-item label="单据状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-select placeholder="请选择单据状态" allow-clear v-model="queryParam.status">
-                      <a-select-option value="0">未审核</a-select-option>
-                      <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
-                      <a-select-option value="1">已审核</a-select-option>
-                    </a-select>
-                  </a-form-item>
-                </a-col>
-                <a-col :md="6" :sm="24">
-                  <a-form-item label="销售单号" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-input placeholder="请输入销售单号" v-model="queryParam.number"></a-input>
-                  </a-form-item>
-                </a-col>
-                <a-col :md="6" :sm="24">
-                  <a-form-item label="单据备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-input placeholder="请输入单据备注" v-model="queryParam.remark"></a-input>
-                  </a-form-item>
-                </a-col>
-              </a-row>
+  <a-card :bordered="false" class="fin-card" :bodyStyle="{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, padding: '12px 16px' }">
+    <!-- 顶部汇总与筛选 -->
+    <div class="top-bar">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <a-select v-model="filterCustomerId" allowClear placeholder="全部客户" style="width: 170px;" @change="loadData">
+          <a-select-option value="">全部客户</a-select-option>
+          <a-select-option v-for="c in customerOptions" :key="c.customer_id" :value="c.customer_id">
+            {{ c.customer_name }} (¥{{ fmt(c.remain_amount) }})
+          </a-select-option>
+        </a-select>
+        <a-input-search v-model="keyword" placeholder="搜单号 / 客户 / 备注" style="width: 220px;" allowClear @search="loadData" />
+        <a-button icon="reload" @click="loadData">刷新</a-button>
+      </div>
+      <div style="display:flex; align-items:center; gap:14px; font-size:13px;">
+        <span>待收应收总额：<b style="color:#ea580c; font-size:16px;">¥{{ fmt(summary.total_pending) }}</b>（{{ summary.pending_count || 0 }} 笔）</span>
+        <span>已累计实收：<b style="color:#16a34a;">¥{{ fmt(summary.total_received) }}</b></span>
+      </div>
+    </div>
+
+    <!-- 按客户快捷应收汇总标签 -->
+    <div v-if="byCustomer.length > 0 && activeTab === 'pending'" class="partner-strip">
+      <span style="font-size:12px; color:#64748b;">按客户待收汇总：</span>
+      <a-tag
+        v-for="c in byCustomer"
+        :key="c.customer_id"
+        :color="filterCustomerId === c.customer_id ? 'blue' : ''"
+        style="cursor:pointer;"
+        @click="toggleCustomerFilter(c.customer_id)"
+      >
+        {{ c.customer_name }}：¥{{ fmt(c.remain_amount) }}（{{ c.bill_count }}笔）
+      </a-tag>
+    </div>
+
+    <a-tabs v-model="activeTab" class="flex-tabs">
+      <a-tab-pane key="pending" :tab="`待收款 / 应收账款 (${pendingList.length})`">
+        <div style="margin-bottom: 8px; display:flex; align-items:center; justify-content:space-between;">
+          <a-button type="primary" icon="dollar" :disabled="selectedRowKeys.length === 0" @click="openSettleModal">
+            合并收款核销{{ selectedRowKeys.length ? ` (${selectedRowKeys.length} 笔，共 ¥${fmt(selectedRemainSum)})` : '' }}
+          </a-button>
+          <span style="font-size:12px; color:#64748b;">提示：勾选同一客户的 1 笔或多笔欠款单据即可一步收款核销</span>
+        </div>
+        <a-table
+          size="small"
+          bordered
+          rowKey="bill_id"
+          :columns="pendingColumns"
+          :dataSource="pendingList"
+          :loading="loading"
+          :rowSelection="{ selectedRowKeys, onChange: onSelectChange }"
+          :scroll="{ y: tableScrollY, x: 960 }"
+          :pagination="{ pageSize: 20, showTotal: t => `共 ${t} 笔待收款单据` }"
+        >
+          <span slot="remainSlot" slot-scope="t">
+            <b style="color:#ea580c;">¥{{ fmt(t) }}</b>
+          </span>
+          <span slot="actSlot" slot-scope="t, r">
+            <a @click="openSingleSettle(r)">收款核销</a>
+          </span>
+        </a-table>
+      </a-tab-pane>
+
+      <a-tab-pane key="records" :tab="`收款流水记录 (${recordsList.length})`">
+        <a-table
+          size="small"
+          bordered
+          rowKey="id"
+          :columns="recordColumns"
+          :dataSource="recordsList"
+          :loading="loading"
+          :scroll="{ y: tableScrollY + 34, x: 980 }"
+          :pagination="{ pageSize: 20, showTotal: t => `共 ${t} 条收款记录` }"
+        >
+          <span slot="srcSlot" slot-scope="t">
+            <a-tag :color="t === '收款核销单' ? 'blue' : 'green'">{{ t }}</a-tag>
+          </span>
+          <span slot="amtSlot" slot-scope="t">
+            <b style="color:#16a34a;">+¥{{ fmt(t) }}</b>
+          </span>
+          <span slot="statusSlot" slot-scope="s, r">
+            <a-tag v-if="s === '1'" color="green">已审核</a-tag>
+            <a-tag v-else-if="s === '0'" color="red">未审核</a-tag>
+            <a-tooltip v-else-if="s === '4'" :title="r.audit_remark || '审核不通过'">
+              <a-tag color="volcano">审核不通过</a-tag>
+            </a-tooltip>
+          </span>
+          <span slot="recActSlot" slot-scope="t, r" style="white-space: nowrap;">
+            <template v-if="r.can_manage && (r.status === '0' || r.status === '4')">
+              <a @click="handleAuditVoucher(r)">审核</a>
+              <template v-if="r.status === '0'">
+                <a-divider type="vertical" />
+                <a-popconfirm title="确定失效该收款单吗？" @confirm="() => handleInvalidateVoucher(r)">
+                  <a style="color:#ff4d4f;">失效</a>
+                </a-popconfirm>
+              </template>
             </template>
-          </a-form>
-        </div>
-        <!-- 操作按钮区域 -->
-        <div class="table-operator"  style="margin-top: 5px">
-          <a-button v-if="btnEnableList.indexOf(1)>-1" @click="myHandleAdd" type="primary" icon="plus">新增</a-button>
-          <a-button v-if="btnEnableList.indexOf(1)>-1" @click="myHandleAddWithOrgan" icon="link">待收款({{waitTotal}})</a-button>
-          <a-button v-if="btnEnableList.indexOf(1)>-1" icon="delete" @click="batchDel">删除</a-button>
-          <a-button v-if="checkFlag && btnEnableList.indexOf(2)>-1" icon="check" @click="batchSetStatus(1)">审核</a-button>
-          <a-button v-if="checkFlag && btnEnableList.indexOf(7)>-1" icon="stop" @click="batchSetStatus(0)">反审核</a-button>
-          <a-button v-if="isShowExcel && btnEnableList.indexOf(3)>-1" icon="download" @click="handleExport">导出</a-button>
-          <a-tooltip placement="left" title="收款单所收金额只对付款单位的应收应付产生影响，可以在回款统计中进行查看。
-          收款单的优惠金额会对利润产生影响，但不影响付款单位的应收应付。优惠金额计入收入类的收款优惠中。" slot="action">
-            <a-icon v-if="btnEnableList.indexOf(1)>-1" type="question-circle" style="font-size:20px;float:right;" />
-          </a-tooltip>
-        </div>
-        <!-- table区域-begin -->
-        <div>
-          <a-table
-            ref="table"
-            size="middle"
-            bordered
-            rowKey="id"
-            :columns="columns"
-            :dataSource="dataSource"
-            :components="handleDrag(columns)"
-            :pagination="ipagination"
-            :scroll="scroll"
-            :loading="loading"
-            :rowSelection="{selectedRowKeys: selectedRowKeys, onChange: onSelectChange}"
-            @change="handleTableChange">
-            <span slot="action" slot-scope="text, record">
-              <a @click="myHandleDetail(record, '收款', prefixNo)">查看</a>
-              <a-divider v-if="btnEnableList.indexOf(1)>-1" type="vertical" />
-              <a v-if="btnEnableList.indexOf(1)>-1" @click="myHandleEdit(record)">编辑</a>
-              <a-divider v-if="btnEnableList.indexOf(1)>-1" type="vertical" />
-              <a-popconfirm v-if="btnEnableList.indexOf(1)>-1" title="确定删除吗?" @confirm="() => myHandleDelete(record)">
-                <a>删除</a>
-              </a-popconfirm>
-            </span>
-            <template slot="customRenderStatus" slot-scope="status">
-              <a-tag v-if="status == '0'" color="red">未审核</a-tag>
-              <a-tag v-if="status == '1'" color="green">已审核</a-tag>
-              <a-tag v-if="status == '9'" color="orange">审核中</a-tag>
-            </template>
-          </a-table>
-        </div>
-        <!-- table区域-end -->
-        <!-- 表单区域 -->
-        <money-in-modal ref="modalForm" @ok="modalFormOk" @close="modalFormClose"></money-in-modal>
-        <financial-detail ref="modalDetail" @ok="modalFormOk" @close="modalFormClose"></financial-detail>
-        <bill-excel-iframe ref="billExcelIframe" @ok="modalFormOk" @close="modalFormClose"></bill-excel-iframe>
-      </a-card>
-    </a-col>
-  </a-row>
+            <span v-else style="color:#94a3b8;">-</span>
+          </span>
+        </a-table>
+      </a-tab-pane>
+    </a-tabs>
+
+    <!-- 收款核销弹窗 -->
+    <a-modal
+      :title="`客户收款核销 — ${settleCustomerName}`"
+      :width="680"
+      :visible="settleVisible"
+      :confirmLoading="settleSaving"
+      @cancel="settleVisible = false"
+    >
+      <template slot="footer">
+        <a-button @click="settleVisible = false">取消</a-button>
+        <a-button :loading="settleSaving" @click="submitSettle('0')">保存（待审核）</a-button>
+        <a-button type="primary" icon="check" :loading="settleSaving" @click="submitSettle('1')">保存并审核入账</a-button>
+      </template>
+
+      <a-row :gutter="12" style="margin-bottom: 12px;">
+        <a-col :span="12">
+          <div class="field-label">收款账户 <span class="req">*</span></div>
+          <a-select v-model="settleForm.account_id" placeholder="请选择收款账户" style="width: 100%;">
+            <a-select-option v-for="a in accounts" :key="a.id" :value="a.id">
+              {{ a.name }}（余额 ¥{{ fmt(a.current_balance) }}）
+            </a-select-option>
+          </a-select>
+        </a-col>
+        <a-col :span="12">
+          <div class="field-label">收款备注（选填）</div>
+          <a-input v-model="settleForm.remark" placeholder="如：银行转账回单号、微信对账备注" />
+        </a-col>
+      </a-row>
+
+      <a-table
+        size="small"
+        bordered
+        rowKey="bill_id"
+        :columns="settleCols"
+        :dataSource="settleForm.items"
+        :pagination="false"
+        :scroll="{ y: 240 }"
+      >
+        <span slot="payAmtSlot" slot-scope="t, r">
+          <a-input-number v-model="r.amount" :min="0.01" :max="r.remain_amount" :precision="2" size="small" style="width: 110px;" />
+        </span>
+      </a-table>
+
+      <div style="text-align:right; margin-top:10px; font-size:14px;">
+        本次核销合计：<b style="color:#16a34a; font-size:17px;">¥{{ fmt(settleTotal) }}</b>
+      </div>
+    </a-modal>
+  </a-card>
 </template>
+
 <script>
-  import MoneyInModal from './modules/MoneyInModal'
-  import FinancialDetail from './dialog/FinancialDetail'
-  import BillExcelIframe from '@/components/tools/BillExcelIframe'
-  import { JeecgListMixin } from '@/mixins/JeecgListMixin'
-  import { FinancialListMixin } from './mixins/FinancialListMixin'
-  import JDate from '@/components/jeecg/JDate'
-  import { getFormatDate, getPrevMonthFormatDate } from '@/utils/util'
-  import moment from 'moment'
-  import { getAction } from '@/api/manage'
+  import { bomHttp, bomErrMsg } from '@/utils/bomHttp'
+
   export default {
-    name: "MoneyInList",
-    mixins:[JeecgListMixin, FinancialListMixin],
-    components: {
-      MoneyInModal,
-      FinancialDetail,
-      BillExcelIframe,
-      JDate,
-      VNodes: {
-        functional: true,
-        render: (h, ctx) => ctx.props.vnodes,
-      }
-    },
+    name: 'MoneyInList',
     data () {
       return {
-        labelCol: {
-          span: 5
+        loading: false,
+        activeTab: 'pending',
+        filterCustomerId: '',
+        keyword: '',
+        pendingList: [],
+        byCustomer: [],
+        recordsList: [],
+        summary: {},
+        accounts: [],
+        selectedRowKeys: [],
+        selectedRows: [],
+        settleVisible: false,
+        settleSaving: false,
+        settleCustomerName: '',
+        settleForm: {
+          customer_id: undefined,
+          account_id: undefined,
+          remark: '',
+          items: []
         },
-        wrapperCol: {
-          span: 18,
-          offset: 1
-        },
-        // 查询条件
-        queryParam: {
-          billNo: "",
-          searchMaterial: "",
-          type: "收款",
-          organId: undefined,
-          creator: undefined,
-          handsPersonId: undefined,
-          accountId: undefined,
-          status: undefined,
-          remark: "",
-          number: ""
-        },
-        prefixNo: 'SK',
-        urlPath: '/financial/money_in',
-        // 表头
-        columns: [
-          {
-            title: '操作',
-            dataIndex: 'action',
-            width:200,
-            align:"center",
-            scopedSlots: { customRender: 'action' },
-          },
-          { title: '客户', dataIndex: 'organName',width:140, ellipsis:true},
-          { title: '单据编号', dataIndex: 'billNo',width:160},
-          { title: '单据日期 ', dataIndex: 'billTimeStr',width:160},
-          { title: '操作员', dataIndex: 'userName',width:100, ellipsis:true},
-          { title: '财务人员', dataIndex: 'handsPersonName',width:100},
-          { title: '收款账户', dataIndex: 'accountName',width:100, ellipsis:true},
-          { title: '合计收款', dataIndex: 'totalPrice',width:80},
-          { title: '优惠金额', dataIndex: 'discountMoney',width:80},
-          { title: '实际收款', dataIndex: 'changeAmount',width:80},
-          { title: '备注', dataIndex: 'remark',width:200},
-          { title: '状态', dataIndex: 'status', width: 80, align: "center",
-            scopedSlots: { customRender: 'customRenderStatus' }
-          }
+        tableScrollY: 380,
+        pendingColumns: [
+          { title: '销售出库单号', dataIndex: 'bill_no', width: 165 },
+          { title: '客户', dataIndex: 'customer_name', width: 135, ellipsis: true },
+          { title: '关联销售订单', dataIndex: 'link_number', width: 155, customRender: t => t || '-' },
+          { title: '出库时间', dataIndex: 'bill_time', width: 150 },
+          { title: '应收总额', dataIndex: 'need_amount', width: 100, align: 'right', customRender: t => '¥' + Number(t || 0).toFixed(2) },
+          { title: '已收金额', dataIndex: 'paid_amount', width: 100, align: 'right', customRender: t => '¥' + Number(t || 0).toFixed(2) },
+          { title: '待收欠款', dataIndex: 'remain_amount', width: 110, align: 'right', scopedSlots: { customRender: 'remainSlot' } },
+          { title: '备注', dataIndex: 'remark', ellipsis: true },
+          { title: '操作', key: 'act', width: 95, align: 'center', fixed: 'right', scopedSlots: { customRender: 'actSlot' } }
         ],
-        url: {
-          list: "/accountHead/list",
-          delete: "/accountHead/delete",
-          deleteBatch: "/accountHead/deleteBatch",
-          batchSetStatusUrl: "/accountHead/batchSetStatus"
-        }
+        recordColumns: [
+          { title: '单号', dataIndex: 'bill_no', width: 165 },
+          { title: '收款来源', dataIndex: 'source', width: 120, align: 'center', scopedSlots: { customRender: 'srcSlot' } },
+          { title: '状态', dataIndex: 'status', width: 85, align: 'center', scopedSlots: { customRender: 'statusSlot' } },
+          { title: '客户', dataIndex: 'customer_name', width: 135, ellipsis: true },
+          { title: '收款账户', dataIndex: 'account_name', width: 120, ellipsis: true },
+          { title: '实收金额', dataIndex: 'amount', width: 115, align: 'right', scopedSlots: { customRender: 'amtSlot' } },
+          { title: '核销单据', dataIndex: 'linked_bills', width: 165, ellipsis: true },
+          { title: '时间', dataIndex: 'bill_time', width: 150 },
+          { title: '备注', dataIndex: 'remark', ellipsis: true },
+          { title: '操作', key: 'act', width: 110, align: 'center', fixed: 'right', scopedSlots: { customRender: 'recActSlot' } }
+        ],
+        settleCols: [
+          { title: '欠款单号', dataIndex: 'bill_no', width: 170 },
+          { title: '应收总额', dataIndex: 'need_amount', width: 100, align: 'right', customRender: t => '¥' + Number(t || 0).toFixed(2) },
+          { title: '剩余待收', dataIndex: 'remain_amount', width: 100, align: 'right', customRender: t => '¥' + Number(t || 0).toFixed(2) },
+          { title: '本次实收(¥)', key: 'amount', width: 130, align: 'center', scopedSlots: { customRender: 'payAmtSlot' } }
+        ]
       }
     },
     computed: {
+      customerOptions () {
+        return this.byCustomer || []
+      },
+      selectedRemainSum () {
+        return (this.selectedRows || []).reduce((s, r) => s + Number(r.remain_amount || 0), 0)
+      },
+      settleTotal () {
+        return (this.settleForm.items || []).reduce((s, r) => s + Number(r.amount || 0), 0)
+      }
     },
-    created () {
-      this.initSystemConfig()
-      this.initCustomer()
-      this.initUser()
-      this.initPerson()
-      this.initAccount()
+    mounted () {
+      this.calcScrollY()
+      window.addEventListener('resize', this.calcScrollY)
+      this.loadAccounts()
+      this.loadData()
+    },
+    beforeDestroy () {
+      window.removeEventListener('resize', this.calcScrollY)
     },
     methods: {
-      loadData(arg) {
-        if (arg === 1) {
-          this.ipagination.current = 1
-        }
-        let params = this.getQueryParams() //查询条件
+      fmt (v) {
+        return Number(v || 0).toFixed(2)
+      },
+      calcScrollY () {
+        this.tableScrollY = Math.max(280, document.documentElement.clientHeight - 335)
+      },
+      async loadAccounts () {
+        try {
+          const r = await bomHttp.get('/api/erp-v2/finance/overview')
+          this.accounts = ((r && r.data && r.data.accounts) || []).filter(a => a.enabled)
+        } catch (e) {}
+      },
+      async loadData () {
         this.loading = true
-        getAction(this.url.list, params).then((res) => {
-          if (res.code===200) {
-            this.dataSource = res.data.rows
-            this.ipagination.total = res.data.total
-            this.initGetNeedCount('customer')
-          } else if(res.code===510){
-            this.$message.warning(res.data)
-          } else {
-            this.$message.warning(res.data.message)
-          }
+        this.selectedRowKeys = []
+        this.selectedRows = []
+        try {
+          const params = { q: (this.keyword || '').trim() }
+          if (this.filterCustomerId) params.customer_id = this.filterCustomerId
+          const r = await bomHttp.get('/api/erp-v2/finance/receivables', { params })
+          const d = (r && r.data) || {}
+          this.pendingList = d.pending || []
+          this.byCustomer = d.by_customer || []
+          this.recordsList = d.records || []
+          this.summary = d.summary || {}
+        } catch (e) {
+          this.$message.error(bomErrMsg(e, '加载应收账款失败'))
+        } finally {
           this.loading = false
-          this.onClearSelected()
+        }
+      },
+      toggleCustomerFilter (cid) {
+        this.filterCustomerId = this.filterCustomerId === cid ? '' : cid
+        this.loadData()
+      },
+      onSelectChange (keys, rows) {
+        this.selectedRowKeys = keys
+        this.selectedRows = rows
+      },
+      openSingleSettle (row) {
+        this.openSettleWithRows([row])
+      },
+      openSettleModal () {
+        this.openSettleWithRows(this.selectedRows)
+      },
+      openSettleWithRows (rows) {
+        if (!rows || !rows.length) return
+        const cids = Array.from(new Set(rows.map(r => r.customer_id)))
+        if (cids.length > 1) {
+          this.$message.warning('一次合并收款核销仅支持勾选同一客户的欠款单据！')
+          return
+        }
+        const defAcc = this.accounts.find(a => a.is_default) || this.accounts[0]
+        this.settleCustomerName = rows[0].customer_name
+        this.settleForm = {
+          customer_id: rows[0].customer_id,
+          account_id: defAcc ? defAcc.id : undefined,
+          remark: '',
+          items: rows.map(r => ({
+            bill_id: r.bill_id,
+            bill_no: r.bill_no,
+            need_amount: r.need_amount,
+            remain_amount: r.remain_amount,
+            amount: r.remain_amount
+          }))
+        }
+        this.settleVisible = true
+      },
+      async submitSettle (status) {
+        if (!this.settleForm.account_id) {
+          this.$message.warning('请选择收款账户')
+          return
+        }
+        this.settleSaving = true
+        try {
+          await bomHttp.post('/api/erp-v2/finance/receivables/settle', { ...this.settleForm, status })
+          this.$message.success(status === '1' ? '收款核销已审核入账' : '收款单已保存（待审核）')
+          this.settleVisible = false
+          this.loadData()
+          this.loadAccounts()
+        } catch (e) {
+          this.$message.error(bomErrMsg(e, '收款核销失败'))
+        } finally {
+          this.settleSaving = false
+        }
+      },
+      handleAuditVoucher (row) {
+        this.$auditDecision({
+          title: `收款核销单审核 — ${row.bill_no}`,
+          passHint: '审核通过后立即计入收款账户余额并核减客户欠款。',
+          onConfirm: ({ status, auditRemark }) => bomHttp.post(`/api/erp-v2/finance/vouchers/${row.id}/audit`, { status, auditRemark }),
+          onSuccess: ({ status }) => {
+            this.$message.success(status === '4' ? '已标记为审核不通过' : '审核通过，已入账')
+            this.loadData()
+            this.loadAccounts()
+          }
         })
+      },
+      async handleInvalidateVoucher (row) {
+        try {
+          await bomHttp.delete(`/api/erp-v2/finance/vouchers/${row.id}`)
+          this.$message.success('收款单已失效')
+          this.loadData()
+        } catch (e) {
+          this.$message.error(bomErrMsg(e, '失效失败'))
+        }
       }
     }
   }
 </script>
+
 <style scoped>
-  @import '~@assets/less/common.less'
+  .fin-card {
+    height: calc(100vh - 96px);
+    display: flex;
+    flex-direction: column;
+  }
+  .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .partner-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 6px 10px;
+    background: #f8fafc;
+    border-radius: 4px;
+    border: 1px solid #e2e8f0;
+  }
+  .field-label {
+    font-size: 12px;
+    color: #475569;
+    margin-bottom: 4px;
+    font-weight: 500;
+  }
+  .req {
+    color: #ff4d4f;
+  }
 </style>

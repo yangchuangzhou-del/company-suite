@@ -78,14 +78,14 @@ export const FinancialListMixin = {
           }
         })
       } else {
-        this.$message.warning("抱歉，只有未审核的单据才能编辑，请先进行反审核！")
+        this.$message.warning("抱歉，只有未审核的单据才能编辑！")
       }
     },
     myHandleDelete(record) {
       if(record.status === '0') {
         this.handleDelete(record.id)
       } else {
-        this.$message.warning("抱歉，只有未审核的单据才能删除，请先进行反审核！")
+        this.$message.warning("抱歉，只有未审核的单据才能删除！")
       }
     },
     myHandleDetail(record, type, prefixNo) {

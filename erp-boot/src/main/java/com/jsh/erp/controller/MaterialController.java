@@ -100,8 +100,10 @@ public class MaterialController extends BaseController {
         String enabled = StringUtil.getInfo(search, "enabled");
         String remark = StringUtil.getInfo(search, "remark");
         String mpList = StringUtil.getInfo(search, "mpList");
+        String materialType = StringUtil.getInfo(search, "materialType");
+        String materialId = StringUtil.getInfo(search, "materialId");
         List<MaterialVo4Unit> list = materialService.select(materialParam, standard, model, color, brand, mfrs, otherField1, otherField2,
-                otherField3, weight, expiryNum, enableSerialNumber, enableBatchNumber, position, enabled, remark, categoryId, mpList);
+                otherField3, weight, expiryNum, enableSerialNumber, enableBatchNumber, position, enabled, remark, categoryId, mpList, materialType, materialId);
         return getDataTable(list);
     }
 
@@ -271,10 +273,11 @@ public class MaterialController extends BaseController {
     @GetMapping(value = "/getMaterialByParam")
     @ApiOperation(value = "根据关键词查找商品信息")
     public BaseResponseInfo getMaterialByParam(@RequestParam("q") String q,
+                                   @RequestParam(value = "materialType", required = false) String materialType,
                                    HttpServletRequest request) throws Exception{
         BaseResponseInfo res = new BaseResponseInfo();
         try {
-            JSONArray arr = materialService.getMaterialByParam(q);
+            JSONArray arr = materialService.getMaterialByParam(q, materialType);
             res.code = 200;
             res.data = arr;
         } catch (Exception e) {
@@ -306,6 +309,8 @@ public class MaterialController extends BaseController {
                                   @RequestParam(value = "otherField3", required = false) String otherField3,
                                   @RequestParam(value = "enableSerialNumber", required = false) String enableSerialNumber,
                                   @RequestParam(value = "enableBatchNumber", required = false) String enableBatchNumber,
+                                  @RequestParam(value = "materialType", required = false) String materialType,
+                                  @RequestParam(value = "defaultSupplierId", required = false) Long defaultSupplierId,
                                   @RequestParam("page") Integer currentPage,
                                   @RequestParam("rows") Integer pageSize,
                                   HttpServletRequest request) throws Exception{
@@ -317,10 +322,10 @@ public class MaterialController extends BaseController {
             }
             List<MaterialVo4Unit> dataList = materialService.findBySelectWithBarCode(categoryId, q, StringUtil.toNull(standardOrModel),
                     StringUtil.toNull(color), StringUtil.toNull(brand), StringUtil.toNull(mfrs), StringUtil.toNull(otherField1), StringUtil.toNull(otherField2), StringUtil.toNull(otherField3),
-                    enableSerialNumber, enableBatchNumber, (currentPage-1)*pageSize, pageSize);
+                    enableSerialNumber, enableBatchNumber, StringUtil.toNull(materialType), defaultSupplierId, (currentPage-1)*pageSize, pageSize);
             int total = materialService.findBySelectWithBarCodeCount(categoryId, q, StringUtil.toNull(standardOrModel),
                     StringUtil.toNull(color), StringUtil.toNull(brand), StringUtil.toNull(mfrs), StringUtil.toNull(otherField1), StringUtil.toNull(otherField2), StringUtil.toNull(otherField3),
-                    enableSerialNumber, enableBatchNumber);
+                    enableSerialNumber, enableBatchNumber, StringUtil.toNull(materialType), defaultSupplierId);
             object.put("total", total);
             JSONArray dataArray = new JSONArray();
             //存放数据json数组
@@ -364,6 +369,13 @@ public class MaterialController extends BaseController {
                     item.put("sku", material.getSku());
                     item.put("enableSerialNumber", material.getEnableSerialNumber());
                     item.put("enableBatchNumber", material.getEnableBatchNumber());
+                    item.put("materialType", material.getMaterialType());
+                    item.put("defaultSupplierId", material.getDefaultSupplierId());
+                    item.put("defaultSupplierName", material.getDefaultSupplierName());
+                    item.put("purchaseDecimal", material.getPurchaseDecimal());
+                    item.put("wholesaleDecimal", material.getWholesaleDecimal());
+                    item.put("commodityDecimal", material.getCommodityDecimal());
+                    item.put("lowDecimal", material.getLowDecimal());
                     BigDecimal stock;
                     if(StringUtil.isNotEmpty(material.getSku())){
                         stock = depotItemService.getSkuStockByParam(depotId,material.getMeId(),null,null);
@@ -605,7 +617,7 @@ public class MaterialController extends BaseController {
                     if ("LSCK".equals(prefixNo) || "LSTH".equals(prefixNo)) {
                         //零售价
                         mvo.setBillPrice(mvo.getCommodityDecimal());
-                    } else if ("CGDD".equals(prefixNo) || "CGRK".equals(prefixNo) || "CGTH".equals(prefixNo)) {
+                    } else if ("QGD".equals(prefixNo) || "CGDD".equals(prefixNo) || "CGRK".equals(prefixNo) || "CGTH".equals(prefixNo)) {
                         //采购价
                         mvo.setBillPrice(mvo.getPurchaseDecimal());
                     } else if("QTRK".equals(prefixNo) || "QTCK".equals(prefixNo) || "DBCK".equals(prefixNo) || "ZZD".equals(prefixNo) || "CXD".equals(prefixNo)

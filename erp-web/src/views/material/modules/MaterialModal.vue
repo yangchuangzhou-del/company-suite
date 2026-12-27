@@ -6,7 +6,6 @@
     :confirmLoading="confirmLoading"
     v-bind:prefixNo="prefixNo"
     fullscreen
-    switchHelp
     switchFullscreen
     @cancel="handleCancel"
     :id="prefixNo"
@@ -21,153 +20,140 @@
           <a-tab-pane key="1" tab="基本信息" id="materialHeadModal" forceRender>
             <a-row class="form-row" :gutter="24">
               <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="名称" data-step="1" data-title="名称" data-intro="名称必填，可以重复">
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="名称">
                   <a-input placeholder="请输入名称" v-decorator.trim="[ 'name', validatorRules.name ]" @change="handleNameChange" />
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="规格" data-step="2" data-title="规格" data-intro="规格不必填，比如：10克">
-                  <a-input placeholder="请输入规格" v-decorator.trim="[ 'standard', validatorRules.standard ]"/>
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="规格">
+                  <a-input placeholder="请输入规格" v-decorator.trim="[ 'standard', validatorRules.standard ]" />
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="型号" data-step="3" data-title="型号" data-intro="型号是比规格更小的属性，比如：RX-01">
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="型号">
                   <a-input placeholder="请输入型号" v-decorator.trim="[ 'model', validatorRules.model ]" />
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单位"
-                  data-step="4" data-title="单位" data-intro="此处支持单个单位和多单位，勾选多单位就可以切换到多单位的下拉框，多单位需要先在【多单位】页面进行录入。
-                  比如牛奶有瓶和箱两种单位，12瓶=1箱，这就构成了多单位，多单位中有个换算比例">
-                  <a-row class="form-row" :gutter="24">
-                    <a-col :lg="15" :md="15" :sm="24" style="padding:0px 0px 0px 12px;">
-                      <a-input placeholder="输入单位" v-if="!unitChecked" v-decorator.trim="[ 'unit', validatorRules.unit ]" @change="onlyUnitOnChange" />
-                      <a-select :value="unitList" placeholder="选择多单位" v-decorator="[ 'unitId', validatorRules.unitId ]" @change="manyUnitOnChange"
-                        showSearch optionFilterProp="children" v-if="unitChecked" :dropdownMatchSelectWidth="false">
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单位">
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <div style="flex:1; min-width:0;">
+                      <a-select
+                        v-if="!unitChecked"
+                        placeholder="请选择单位"
+                        showSearch
+                        allowClear
+                        optionFilterProp="children"
+                        :dropdownMatchSelectWidth="false"
+                        v-decorator="[ 'unit', validatorRules.unit ]"
+                        @change="onlyUnitOnChange"
+                      >
                         <div slot="dropdownRender" slot-scope="menu">
                           <v-nodes :vnodes="menu" />
                           <a-divider style="margin: 4px 0;" />
-                          <div style="padding: 4px 8px; cursor: pointer;"
-                               @mousedown="e => e.preventDefault()" @click="addUnit"><a-icon type="plus" /> 新增多单位</div>
+                          <div style="display:flex; padding: 4px 8px; gap: 4px;" @mousedown="e => e.preventDefault()">
+                            <a-input size="small" v-model="customUnitInput" placeholder="自定义单位" @pressEnter="addCustomSingleUnit" />
+                            <a-button size="small" type="primary" @click="addCustomSingleUnit">添加</a-button>
+                          </div>
                         </div>
-                        <a-select-option v-for="(item,index) in unitList"
-                          :key="index" :value="item.id">
+                        <a-select-option v-for="u in singleUnitOptions" :key="u" :value="u">
+                          {{ u }}
+                        </a-select-option>
+                      </a-select>
+                      <a-select
+                        v-if="unitChecked"
+                        placeholder="选择多单位"
+                        v-decorator="[ 'unitId', validatorRules.unitId ]"
+                        @change="manyUnitOnChange"
+                        showSearch
+                        optionFilterProp="children"
+                        :dropdownMatchSelectWidth="false"
+                      >
+                        <div slot="dropdownRender" slot-scope="menu">
+                          <v-nodes :vnodes="menu" />
+                          <a-divider style="margin: 4px 0;" />
+                          <div style="padding: 4px 8px; cursor: pointer;" @mousedown="e => e.preventDefault()" @click="addUnit">
+                            <a-icon type="plus" /> 新增多单位
+                          </div>
+                        </div>
+                        <a-select-option v-for="(item,index) in unitList" :key="index" :value="item.id">
                           {{ item.name }}
                         </a-select-option>
                       </a-select>
-                    </a-col>
-                    <a-col :lg="9" :md="9" :sm="24" style="padding:0px; text-align:center">
-                      <a-checkbox :checked="unitChecked" @change="unitOnChange">多单位</a-checkbox>
-                    </a-col>
-                  </a-row>
+                    </div>
+                    <a-checkbox style="white-space:nowrap; flex-shrink:0;" :checked="unitChecked" @change="unitOnChange">多单位</a-checkbox>
+                  </div>
                 </a-form-item>
               </a-col>
             </a-row>
             <a-row class="form-row" :gutter="24">
               <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="颜色" data-step="5" data-title="颜色"
-                             data-intro="请填写商品的颜色，如果是多属性商品可以不填（下面有多属性开关）">
-                  <a-input placeholder="请输入颜色" v-decorator.trim="[ 'color' ]" />
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="类型">
+                  <a-select placeholder="请选择类型" v-decorator="[ 'materialType', { initialValue: 'PRODUCT' } ]">
+                    <a-select-option value="PRODUCT">成品</a-select-option>
+                    <a-select-option value="MATERIAL">原材料</a-select-option>
+                    <a-select-option value="SEMI">半成品</a-select-option>
+                  </a-select>
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="品牌" data-step="6" data-title="品牌"
-                             data-intro="请填写商品的品牌，方便区别不同品牌的商品">
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="类别">
+                  <a-tree-select
+                    style="width:100%"
+                    :dropdownStyle="{maxHeight:'200px',overflow:'auto'}"
+                    allow-clear
+                    :treeData="categoryTree"
+                    v-decorator="[ 'categoryId' ]"
+                    placeholder="请选择类别"
+                  />
+                </a-form-item>
+              </a-col>
+              <a-col :md="6" :sm="24">
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="品牌">
                   <a-input placeholder="请输入品牌" v-decorator.trim="[ 'brand' ]" />
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="助记码" data-step="7" data-title="助记码"
-                             data-intro="助记码自动生成，助记码是商品名称的首字母缩写">
-                  <a-input placeholder="" v-decorator.trim="[ 'mnemonic' ]" :readOnly="true" />
-                </a-form-item>
-              </a-col>
-              <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="类别"
-                             data-step="8" data-title="类别" data-intro="类别需要在【商品类别】页面进行录入，录入之后在此处进行调用">
-                  <a-tree-select style="width:100%" :dropdownStyle="{maxHeight:'200px',overflow:'auto'}" allow-clear
-                                 :treeData="categoryTree" v-decorator="[ 'categoryId' ]" placeholder="请选择类别">
-                  </a-tree-select>
-                </a-form-item>
-              </a-col>
-            </a-row>
-            <a-row class="form-row" :gutter="24">
-              <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="基础重量" data-step="9" data-title="基础重量"
-                  data-intro="请填写基本单位对应的重量，用于计算按重量分摊费用时单据中各行商品分摊的费用成本">
-                  <a-input-number style="width: 100%" placeholder="请输入基础重量(kg)" v-decorator.trim="[ 'weight' ]" />
-                </a-form-item>
-              </a-col>
-              <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="保质期" data-step="10" data-title="保质期"
-                  data-intro="保质期指的是商品的保质期(天)，主要针对带生产日期的，此类商品一般有批号">
-                  <a-input-number style="width: 100%" placeholder="请输入保质期(天)" v-decorator.trim="[ 'expiryNum' ]" />
-                </a-form-item>
-              </a-col>
-              <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="仓位货架" data-step="11" data-title="仓位货架"
-                             data-intro="仓位货架指的是仓库中的仓位和货架号，主要适用于仓库较大的场景，方便查找商品的准确位置">
-                  <a-input style="width: 100%" placeholder="请输入仓位货架" v-decorator.trim="[ 'position' ]" />
-                </a-form-item>
-              </a-col>
-              <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="制造商" data-step="12" data-title="制造商"
-                             data-intro="请填写商品的制造商，一般适用于制造行业">
-                  <a-input placeholder="请输入制造商" v-decorator.trim="[ 'mfrs' ]" />
-                </a-form-item>
-              </a-col>
-            </a-row>
-            <a-row class="form-row" :gutter="24">
-              <a-col :lg="6" :md="6" :sm="6">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" :label="mpShort.otherField1.name">
-                  <a-input :placeholder="'请输入'+ mpShort.otherField1.name" v-decorator.trim="[ 'otherField1' ]" />
-                </a-form-item>
-              </a-col>
-              <a-col :lg="6" :md="6" :sm="6">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" :label="mpShort.otherField2.name">
-                  <a-input :placeholder="'请输入'+ mpShort.otherField2.name" v-decorator.trim="[ 'otherField2' ]" />
-                </a-form-item>
-              </a-col>
-              <a-col :lg="6" :md="6" :sm="6">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" :label="mpShort.otherField3.name">
-                  <a-input :placeholder="'请输入'+ mpShort.otherField3.name" v-decorator.trim="[ 'otherField3' ]" />
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="默认供应商">
+                  <a-select
+                    placeholder="请选择默认供应商"
+                    showSearch
+                    allowClear
+                    optionFilterProp="children"
+                    :dropdownMatchSelectWidth="false"
+                    v-decorator="[ 'defaultSupplierId' ]"
+                  >
+                    <a-select-option v-for="sup in supplierList" :key="sup.id" :value="sup.id">
+                      {{ sup.supplier }}
+                    </a-select-option>
+                  </a-select>
                 </a-form-item>
               </a-col>
             </a-row>
             <a-row class="form-row" :gutter="24">
               <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="序列号" data-step="13" data-title="序列号"
-                  data-intro="此处是商品的序列号开关，如果选择了有，则在采购入库单据需要录入该商品的序列号，在销售出库单据需要选择该商品的序列号进行出库">
-                  <a-tooltip title="如果选择为有，则在采购入库单需要录入该商品的序列号">
-                    <a-select placeholder="有无序列号" v-decorator="[ 'enableSerialNumber' ]">
-                      <a-select-option value="1">有</a-select-option>
-                      <a-select-option value="0">无</a-select-option>
-                    </a-select>
-                  </a-tooltip>
-                </a-form-item>
-              </a-col>
-              <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="批号" data-step="14" data-title="批号"
-                  data-intro="此处是商品的批号开关，如果选择了有，则在采购入库单据需要录入该商品的批号和有效期，在销售出库单据需要选择该商品的批号进行出库">
-                  <a-tooltip title="如果选择为有，则在采购入库单需要录入该商品的批号和有效期">
-                    <a-select placeholder="有无批号" v-decorator="[ 'enableBatchNumber' ]">
-                      <a-select-option value="1">有</a-select-option>
-                      <a-select-option value="0">无</a-select-option>
-                    </a-select>
-                  </a-tooltip>
-                </a-form-item>
-              </a-col>
-              <a-col :md="6" :sm="24">
-                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="多属性" data-step="15" data-title="多属性"
-                  data-intro="多属性是针对的sku商品（比如服装、鞋帽、家纺行业），此处开关如果启用就可以在下方进行多sku的配置，配置具体的颜色、尺码之类的组合">
-                  <a-tooltip title="多属性针对服装、鞋帽、家纺等行业（注意不要勾选多单位，因为多属性商品不支持多单位，只支持单个的单位）">
-                    <a-select mode="multiple" v-decorator="[ 'manySku' ]" showSearch optionFilterProp="children"
-                      placeholder="请选择多属性（可多选）" @change="onManySkuChange" :disabled="attributeStatus">
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="多属性">
+                  <a-tooltip title="多属性商品仅支持单个单位，请勿勾选多单位；颜色、尺寸等变体维度均在此维护">
+                    <a-select
+                      mode="multiple"
+                      v-decorator="[ 'manySku' ]"
+                      showSearch
+                      optionFilterProp="children"
+                      placeholder="请选择多属性（可多选，最多3项）"
+                      @change="onManySkuChange"
+                      :disabled="attributeStatus"
+                    >
                       <div slot="dropdownRender" slot-scope="menu">
                         <v-nodes :vnodes="menu" />
                         <a-divider style="margin: 4px 0;" />
-                        <div style="padding: 4px 8px; cursor: pointer;"
-                             @mousedown="e => e.preventDefault()" @click="initMaterialAttribute">没找到？点此刷新列表 <a-icon type="reload" /></div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; padding: 4px 8px;" @mousedown="e => e.preventDefault()">
+                          <a style="color:#1890ff; cursor:pointer;" @click="openQuickAddAttribute">
+                            <a-icon type="plus" /> 快速新增属性
+                          </a>
+                          <a style="color:#64748b; cursor:pointer;" @click="initMaterialAttribute">
+                            <a-icon type="reload" /> 刷新
+                          </a>
+                        </div>
                       </div>
                       <a-select-option v-for="(item,index) in materialAttributeList" :key="index" :value="item.value" :disabled="item.disabled">
                         {{ item.name }}
@@ -176,32 +162,54 @@
                   </a-tooltip>
                 </a-form-item>
               </a-col>
-            </a-row>
-            <a-row class="form-row" :gutter="24">
-              <a-col :md="12" :sm="24" v-if="manySkuSelected>=1">
-                <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 4 }}" :wrapperCol="{xs: { span: 24 },sm: { span: 20 }}" :label="skuOneTitle">
+              <a-col :md="6" :sm="24" v-if="manySkuSelected>=1">
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" :label="skuOneTitle">
                   <a-select mode="multiple" v-decorator="[ 'skuOne' ]" showSearch optionFilterProp="children"
-                            placeholder="请选择（可多选）" @select="onSkuChange" @deselect="onSkuOneDeSelect">
+                    placeholder="请选择（可多选）" @select="onSkuChange" @deselect="onSkuOneDeSelect">
+                    <div slot="dropdownRender" slot-scope="menu">
+                      <v-nodes :vnodes="menu" />
+                      <a-divider style="margin: 4px 0;" />
+                      <div style="display:flex; padding: 4px 8px; gap: 4px;" @mousedown="e => e.preventDefault()">
+                        <a-input size="small" v-model="quickSkuValue.skuOne" placeholder="补充新属性值" @pressEnter="quickAppendSkuValue(0)" />
+                        <a-button size="small" type="primary" @click="quickAppendSkuValue(0)">添加</a-button>
+                      </div>
+                    </div>
                     <a-select-option v-for="(item,index) in skuOneList" :key="index" :value="item.value">
                       {{ item.name }}
                     </a-select-option>
                   </a-select>
                 </a-form-item>
               </a-col>
-              <a-col :md="12" :sm="24" v-if="manySkuSelected>=2">
-                <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 4 }}" :wrapperCol="{xs: { span: 24 },sm: { span: 20 }}" :label="skuTwoTitle">
+              <a-col :md="6" :sm="24" v-if="manySkuSelected>=2">
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" :label="skuTwoTitle">
                   <a-select mode="multiple" v-decorator="[ 'skuTwo' ]" showSearch optionFilterProp="children"
-                            placeholder="请选择（可多选）" @select="onSkuChange" @deselect="onSkuTwoDeSelect">
+                    placeholder="请选择（可多选）" @select="onSkuChange" @deselect="onSkuTwoDeSelect">
+                    <div slot="dropdownRender" slot-scope="menu">
+                      <v-nodes :vnodes="menu" />
+                      <a-divider style="margin: 4px 0;" />
+                      <div style="display:flex; padding: 4px 8px; gap: 4px;" @mousedown="e => e.preventDefault()">
+                        <a-input size="small" v-model="quickSkuValue.skuTwo" placeholder="补充新属性值" @pressEnter="quickAppendSkuValue(1)" />
+                        <a-button size="small" type="primary" @click="quickAppendSkuValue(1)">添加</a-button>
+                      </div>
+                    </div>
                     <a-select-option v-for="(item,index) in skuTwoList" :key="index" :value="item.value">
                       {{ item.name }}
                     </a-select-option>
                   </a-select>
                 </a-form-item>
               </a-col>
-              <a-col :md="12" :sm="24" v-if="manySkuSelected>=3">
-                <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 4 }}" :wrapperCol="{xs: { span: 24 },sm: { span: 20 }}" :label="skuThreeTitle">
+              <a-col :md="6" :sm="24" v-if="manySkuSelected>=3">
+                <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" :label="skuThreeTitle">
                   <a-select mode="multiple" v-decorator="[ 'skuThree' ]" showSearch optionFilterProp="children"
-                            placeholder="请选择（可多选）" @select="onSkuChange" @deselect="onSkuThreeDeSelect">
+                    placeholder="请选择（可多选）" @select="onSkuChange" @deselect="onSkuThreeDeSelect">
+                    <div slot="dropdownRender" slot-scope="menu">
+                      <v-nodes :vnodes="menu" />
+                      <a-divider style="margin: 4px 0;" />
+                      <div style="display:flex; padding: 4px 8px; gap: 4px;" @mousedown="e => e.preventDefault()">
+                        <a-input size="small" v-model="quickSkuValue.skuThree" placeholder="补充新属性值" @pressEnter="quickAppendSkuValue(2)" />
+                        <a-button size="small" type="primary" @click="quickAppendSkuValue(2)">添加</a-button>
+                      </div>
+                    </div>
                     <a-select-option v-for="(item,index) in skuThreeList" :key="index" :value="item.value">
                       {{ item.name }}
                     </a-select-option>
@@ -216,7 +224,7 @@
                 :columns="meTable.columns"
                 :dataSource="meTable.dataSource"
                 :height="300"
-                :minWidth="1000"
+                :minWidth="900"
                 :maxHeight="300"
                 :rowNumber="true"
                 :rowSelection="true"
@@ -224,115 +232,177 @@
                 @valueChange="onValueChange"
                 @added="onAdded"
                 @deleted="onDeleted">
-                <template #buttonAfter>
+                <template #buttonAfter v-if="manySkuSelected > 0">
                   <a-button @click="batchSetPrice('purchase')">成本价-批量</a-button>
-                  <a-button style="margin-left: 8px" @click="batchSetPrice('commodity')">零售价-批量</a-button>
                   <a-button style="margin-left: 8px" @click="batchSetPrice('wholesale')">销售价-批量</a-button>
+                  <a-button style="margin-left: 8px" @click="batchSetPrice('commodity')">零售价-批量</a-button>
                   <a-button style="margin-left: 8px" @click="batchSetPrice('low')">最低售价-批量</a-button>
                 </template>
+                <template v-slot:skuImgSlot="props">
+                  <div style="display:flex; align-items:center; justify-content:center; gap:6px;">
+                    <a-popover v-if="props.value" placement="right" trigger="hover">
+                      <template slot="content">
+                        <img :src="getSkuImgUrl(props.value)" style="max-width:260px; max-height:260px; border-radius:4px;" />
+                      </template>
+                      <img :src="getSkuImgUrl(props.value)" style="width:28px; height:28px; object-fit:cover; border-radius:4px; border:1px solid #e2e8f0; cursor:pointer;" />
+                    </a-popover>
+                    <a-upload
+                      name="file"
+                      :action="skuUploadAction"
+                      :headers="skuUploadHeaders"
+                      :data="{ biz: 'material' }"
+                      :showUploadList="false"
+                      :beforeUpload="beforeSkuImgUpload"
+                      @change="info => onSkuImgUploadChange(info, props)"
+                    >
+                      <a style="font-size:12px;">{{ props.value ? '换图' : '上传' }}</a>
+                    </a-upload>
+                    <a v-if="props.value" style="font-size:12px; color:#ff4d4f;" @click="props.handleChange('')">删</a>
+                  </div>
+                </template>
               </j-editable-table>
-              <!-- 表单区域 -->
               <batch-set-price-modal ref="priceModalForm" @ok="batchSetPriceModalFormOk"></batch-set-price-modal>
             </div>
             <a-row class="form-row" :gutter="24">
               <a-col :lg="24" :md="24" :sm="24">
                 <a-form-item :labelCol="labelCol" :wrapperCol="{xs: { span: 24 },sm: { span: 24 }}" label="">
-                  <a-textarea :rows="1" placeholder="请输入备注" v-decorator="[ 'remark' ]" style="margin-top:8px;"/>
+                  <a-textarea :rows="2" placeholder="请输入备注" v-decorator="[ 'remark' ]" style="margin-top:8px;" />
                 </a-form-item>
               </a-col>
             </a-row>
           </a-tab-pane>
           <a-tab-pane key="2" tab="库存数量" forceRender>
+            <div v-if="model && model.id" style="margin-bottom: 14px; padding: 12px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;">
+                <span style="font-weight: 600; color: #1e293b;">当前实时库存分布（商品ID: #{{ model.id }}）</span>
+                <span style="font-size: 13px; color: #475569;">全仓合计实时库存：<b style="color:#1890ff; font-size:15px;">{{ Math.round(Number(liveStockBreakdown.total_stock || 0)) }}</b></span>
+              </div>
+              <a-row :gutter="12">
+                <a-col :span="8">
+                  <div style="font-size:12px; color:#64748b; margin-bottom:4px;">按仓库分布</div>
+                  <div v-if="(liveStockBreakdown.by_depot || []).filter(d => Number(d.current_number || 0) !== 0).length">
+                    <div v-for="d in liveStockBreakdown.by_depot.filter(x => Number(x.current_number || 0) !== 0)" :key="d.depot_id" style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed #e2e8f0; font-size:12px;">
+                      <span>{{ d.depot_name }}</span>
+                      <b style="color:#16a34a;">{{ Math.round(Number(d.current_number || 0)) }}</b>
+                    </div>
+                  </div>
+                  <div v-else style="font-size:12px; color:#94a3b8;">暂无各仓实时库存</div>
+                </a-col>
+                <a-col :span="8">
+                  <div style="font-size:12px; color:#64748b; margin-bottom:4px;">按货架分布</div>
+                  <div v-if="(liveStockBreakdown.by_shelf || []).length">
+                    <div v-for="s in liveStockBreakdown.by_shelf" :key="s.id" style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed #e2e8f0; font-size:12px;">
+                      <span>
+                        <a-tag color="blue" style="margin-right:4px; font-family:Consolas,monospace; font-size:11px;">{{ s.location_code }}</a-tag>
+                        <span style="color:#64748b;">{{ s.depot_name }}</span>
+                      </span>
+                      <b>{{ Math.round(Number(s.qty || 0)) }}</b>
+                    </div>
+                  </div>
+                  <div v-else style="font-size:12px; color:#94a3b8;">暂未登记分货架明细</div>
+                </a-col>
+                <a-col :span="8">
+                  <div style="font-size:12px; color:#64748b; margin-bottom:4px;">按 SKU 分布</div>
+                  <div v-if="(liveStockBreakdown.by_sku || []).length">
+                    <div v-for="sk in liveStockBreakdown.by_sku" :key="sk.me_id" style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed #e2e8f0; font-size:12px;">
+                      <span>{{ sk.bar_code }}<span v-if="sk.sku" style="color:#64748b; margin-left:4px;">({{ sk.sku }})</span></span>
+                      <b>{{ Math.round(Number(sk.sku_stock || 0)) }}</b>
+                    </div>
+                  </div>
+                  <div v-else style="font-size:12px; color:#94a3b8;">-</div>
+                </a-col>
+              </a-row>
+            </div>
+            <div style="font-size:12px; color:#64748b; margin-bottom:6px;">期初库存与安全库存设置（入库业务请走「入库记录」或「采购入库」）</div>
             <j-editable-table
               ref="editableDepotTable"
               :loading="depotTable.loading"
               :columns="depotTable.columns"
               :dataSource="depotTable.dataSource"
-              :minWidth="1000"
-              :maxHeight="300"
+              :minWidth="800"
+              :maxHeight="240"
               :rowNumber="true"
               :rowSelection="false"
-              :actionButton="false">
-              <template #buttonAfter>
-                <a-button style="margin: 0px 0px 8px 0px" @click="batchSetStock('initStock')">期初库存-批量</a-button>
-                <a-button style="margin-left: 8px" @click="batchSetStock('lowSafeStock')">最低安全库存-批量</a-button>
-                <a-button style="margin-left: 8px" @click="batchSetStock('highSafeStock')">最高安全库存-批量</a-button>
-              </template>
-            </j-editable-table>
-            <!-- 表单区域 -->
-            <batch-set-stock-modal ref="stockModalForm" @ok="batchSetStockModalFormOk"></batch-set-stock-modal>
+              :actionButton="false"
+            />
           </a-tab-pane>
           <a-tab-pane key="3" tab="图片信息" forceRender>
             <a-row class="form-row" :gutter="24" style="padding-top:20px">
               <a-col :lg="18" :md="18" :sm="24">
                 <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 3 }}" :wrapperCol="{xs: { span: 24 },sm: { span: 20 }}" label="图片信息">
-                  <j-image-upload v-model="fileList" bizPath="material" text="上传" isMultiple></j-image-upload>
+                  <j-image-upload v-model="fileList" bizPath="material" text="上传" isMultiple :maxCount="10"></j-image-upload>
                 </a-form-item>
               </a-col>
-              <a-col :lg="6" :md="6" :sm="24"></a-col>
             </a-row>
             <a-row class="form-row" :gutter="24">
               <a-col :lg="18" :md="18" :sm="24">
                 <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 3 }}" :wrapperCol="{xs: { span: 24 },sm: { span: 20 }}" label="上传提示">
-                  图片最多4张，且单张大小不超过1M
+                  图片最多10张，且单张大小不超过10M
                 </a-form-item>
               </a-col>
-              <a-col :lg="6" :md="6" :sm="24"></a-col>
             </a-row>
           </a-tab-pane>
         </a-tabs>
       </a-form>
     </a-spin>
     <unit-modal ref="unitModalForm" @ok="unitModalFormOk"></unit-modal>
+    <material-attribute-modal ref="attrModalForm" @ok="attrModalFormOk"></material-attribute-modal>
   </j-modal>
 </template>
 <script>
   import pick from 'lodash.pick'
   import BatchSetPriceModal from './BatchSetPriceModal'
-  import BatchSetStockModal from './BatchSetStockModal'
+  import MaterialAttributeModal from './MaterialAttributeModal'
   import UnitModal from '../../system/modules/UnitModal'
   import JEditableTable from '@/components/jeecg/JEditableTable'
   import { FormTypes, getRefPromise, VALIDATE_NO_PASSED, validateFormAndTables } from '@/utils/JEditableTableUtil'
-  import { changeNameToPinYin, checkMaterial, checkMaterialBarCode, getMaterialAttributeNameList, getMaterialAttributeValueListById, getMaxBarCode, queryMaterialCategoryTreeList } from '@/api/api'
-  import { autoJumpNextInput, handleIntroJs, removeByVal, addBigNumbers } from '@/utils/util'
-  import { getAction, httpAction } from '@/api/manage'
+  import {
+    changeNameToPinYin,
+    checkMaterial,
+    checkMaterialBarCode,
+    getMaterialAttributeNameList,
+    getMaterialAttributeValueListById,
+    getMaxBarCode,
+    queryMaterialCategoryTreeList
+  } from '@/api/api'
+  import { autoJumpNextInput, removeByVal, addBigNumbers } from '@/utils/util'
+  import { getAction, postAction, httpAction, getFileAccessHttpUrl } from '@/api/manage'
+  import { ACCESS_TOKEN } from '@/store/mutation-types'
+  import { bomHttp } from '@/utils/bomHttp'
   import JImageUpload from '@/components/jeecg/JImageUpload'
-  import JDate from '@/components/jeecg/JDate'
   import Vue from 'vue'
 
   export default {
-    name: "MaterialModal",
+    name: 'MaterialModal',
     components: {
       BatchSetPriceModal,
-      BatchSetStockModal,
+      MaterialAttributeModal,
       UnitModal,
       JImageUpload,
-      JDate,
       JEditableTable,
       VNodes: {
         functional: true,
-        render: (h, ctx) => ctx.props.vnodes,
+        render: (h, ctx) => ctx.props.vnodes
       }
     },
     data () {
       return {
-        title:"操作",
+        title: '操作',
         width: '1300px',
         visible: false,
         modalStyle: '',
         action: '',
         activeKey: '1',
         categoryTree: [],
+        supplierList: [],
         unitList: [],
-        depotList: [],
-        fileList:[],
-        unitStatus: false,
-        manyUnitStatus: true,
+        customUnitInput: '',
+        customSingleUnits: [],
+        defaultSingleUnits: ['个', '套', '件', '只', '台', 'PCS', '盒', '箱', '包', '盘', '卷', '米', '千克', '克', '瓶', '支', '块', '张', '根', '条', '对', '组'],
+        fileList: [],
         unitChecked: false,
-        switchDisabled: false, //开关的启用状态
-        barCodeSwitch: false, //生成条码开关
-        maxBarCodeInfo: '', //最大条码
-        meDeleteIdList: [], //删除条码信息的id数组
+        maxBarCodeInfo: '',
+        meDeleteIdList: [],
         prefixNo: 'material',
         attributeStatus: false,
         materialAttributeList: [],
@@ -342,53 +412,50 @@
         skuOneList: [],
         skuTwoList: [],
         skuThreeList: [],
+        quickSkuValue: { skuOne: '', skuTwo: '', skuThree: '' },
+        skuUploadAction: window._CONFIG['domianURL'] + '/systemConfig/upload',
+        skuUploadHeaders: {},
+        liveStockBreakdown: { total_stock: 0, by_depot: [], by_shelf: [], by_sku: [] },
         meOldDataSource: [],
         manySkuSelected: 0,
         model: {},
         showOkFlag: true,
         setTimeFlag: null,
-        labelCol: {
-          xs: { span: 24 },
-          sm: { span: 8 },
-        },
-        wrapperCol: {
-          xs: { span: 24 },
-          sm: { span: 16 },
-        },
-        mpShort: {
-          mfrs: {},
-          otherField1: { name: '扩展1' },
-          otherField2: { name: '扩展2' },
-          otherField3: { name: '扩展3' }
-        },
+        labelCol: { xs: { span: 24 }, sm: { span: 8 } },
+        wrapperCol: { xs: { span: 24 }, sm: { span: 16 } },
         meTable: {
           loading: false,
           dataSource: [],
           columns: [
             {
-              title: '条码', key: 'barCode', width: '15%', type: FormTypes.input, defaultValue: '', placeholder: '请输入${title}',
-              validateRules: [{ required: true, message: '${title}不能为空' },
+              title: '条码', key: 'barCode', width: '16%', type: FormTypes.input, defaultValue: '', placeholder: '请输入${title}',
+              validateRules: [
+                { required: true, message: '${title}不能为空' },
                 { pattern: /^.{4,40}$/, message: '长度为4到40位' },
-                { handler: this.validateBarCode}]
+                { handler: this.validateBarCode }
+              ]
             },
             {
-              title: '单位', key: 'commodityUnit', width: '8%', type: FormTypes.input, defaultValue: '', placeholder: '请输入${title}',
+              title: '单位', key: 'commodityUnit', width: '10%', type: FormTypes.input, defaultValue: '', placeholder: '请输入${title}',
               validateRules: [{ required: true, message: '${title}不能为空' }]
             },
             {
-              title: '多属性', key: 'sku', width: '25%', type: FormTypes.input, defaultValue: '', readonly:true, placeholder: '请输入${title}'
+              title: '多属性', key: 'sku', width: '18%', type: FormTypes.input, defaultValue: '', readonly: true, placeholder: '请输入${title}'
             },
             {
-              title: '成本价', key: 'purchaseDecimal', width: '9%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
+              title: 'SKU图片', key: 'skuImg', width: '12%', type: FormTypes.slot, slotName: 'skuImgSlot', defaultValue: ''
             },
             {
-              title: '零售价', key: 'commodityDecimal', width: '9%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
+              title: '成本价', key: 'purchaseDecimal', width: '11%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
             },
             {
-              title: '销售价', key: 'wholesaleDecimal', width: '9%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
+              title: '销售价', key: 'wholesaleDecimal', width: '11%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
             },
             {
-              title: '最低售价', key: 'lowDecimal', width: '9%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
+              title: '零售价', key: 'commodityDecimal', width: '11%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
+            },
+            {
+              title: '最低售价', key: 'lowDecimal', width: '11%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
             }
           ]
         },
@@ -396,48 +463,32 @@
           loading: false,
           dataSource: [],
           columns: [
-            {
-              title: '仓库', key: 'name', width: '15%', type: FormTypes.normal
-            },
-            {
-              title: '期初库存数量', key: 'initStock', width: '15%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
-            },
-            {
-              title: '最低安全库存数量', key: 'lowSafeStock', width: '15%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
-            },
-            {
-              title: '最高安全库存数量', key: 'highSafeStock', width: '15%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}'
-            }
+            { title: '仓库', key: 'name', width: '25%', type: FormTypes.normal },
+            { title: '期初库存数量', key: 'initStock', width: '25%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}' },
+            { title: '最低安全库存', key: 'lowSafeStock', width: '25%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}' },
+            { title: '最高安全库存', key: 'highSafeStock', width: '25%', type: FormTypes.inputNumber, defaultValue: '', placeholder: '请输入${title}' }
           ]
         },
         confirmLoading: false,
         form: this.$form.createForm(this),
-        validatorRules:{
-          name:{
+        validatorRules: {
+          name: {
             rules: [
               { required: true, message: '请输入名称!' },
               { max: 100, message: '长度请小于100个字符', trigger: 'blur' }
             ]
           },
-          standard:{
-            rules: [
-              { max: 100, message: '长度请小于100个字符', trigger: 'blur' }
-            ]
+          standard: {
+            rules: [{ max: 100, message: '长度请小于100个字符', trigger: 'blur' }]
           },
-          model:{
-            rules: [
-              { max: 100, message: '长度请小于100个字符', trigger: 'blur' }
-            ]
+          model: {
+            rules: [{ max: 100, message: '长度请小于100个字符', trigger: 'blur' }]
           },
-          unit:{
-            rules: [
-              { required: true, message: '请输入单位!' }
-            ]
+          unit: {
+            rules: [{ required: true, message: '请选择单位!' }]
           },
-          unitId:{
-            rules: [
-              { required: true, message: '请选择多单位!' }
-            ]
+          unitId: {
+            rules: [{ required: true, message: '请选择多单位!' }]
           }
         },
         url: {
@@ -448,28 +499,40 @@
         }
       }
     },
+    computed: {
+      singleUnitOptions () {
+        const set = new Set(this.defaultSingleUnits)
+        ;(this.customSingleUnits || []).forEach(u => { if (u) set.add(u) })
+        ;(this.unitList || []).forEach(item => {
+          if (item && item.basicUnit) set.add(String(item.basicUnit).trim())
+          if (item && item.otherUnit && String(item.otherUnit).trim() !== '1') set.add(String(item.otherUnit).trim())
+        })
+        if (this.model && this.model.unit) {
+          set.add(String(this.model.unit).trim())
+        }
+        return Array.from(set).filter(Boolean)
+      }
+    },
     created () {
-      this.loadParseMaterialProperty()
-      let realScreenWidth = window.screen.width
-      this.width = realScreenWidth<1500?'1200px':'1400px'
+      const realScreenWidth = window.screen.width
+      this.width = realScreenWidth < 1500 ? '1150px' : '1300px'
+      this.skuUploadHeaders = { 'X-Access-Token': Vue.ls.get(ACCESS_TOKEN) }
     },
     mounted() {
       document.getElementById(this.prefixNo).addEventListener('keydown', this.handleOkKey)
     },
     beforeDestroy() {
-      document.getElementById(this.prefixNo).removeEventListener('keydown', this.handleOkKey)
+      const el = document.getElementById(this.prefixNo)
+      if (el) el.removeEventListener('keydown', this.handleOkKey)
     },
     methods: {
-      // 快捷键
       handleOkKey(e) {
         const key = window.event.keyCode ? window.event.keyCode : window.event.which
         if (key === 83 && e.ctrlKey) {
-          //保存 CTRL+S
           this.handleOk()
           e.preventDefault()
         }
       },
-      // 获取所有的editableTable实例
       getAllTable() {
         return Promise.all([
           getRefPromise(this, 'editableMeTable'),
@@ -477,25 +540,18 @@
         ])
       },
       add () {
-        //隐藏多属性
         this.meTable.columns[2].type = FormTypes.hidden
-        // 默认新增一条数据
         this.getAllTable().then(editableTables => {
           editableTables[0].add()
         })
         this.edit({})
-        this.$nextTick(() => {
-          handleIntroJs('material', 11)
-        })
       },
       edit (record) {
-        let that = this
-        this.form.resetFields();
-        this.model = Object.assign({}, record);
-        let attribute = record.attribute
-        if(attribute) {
-          //构造多属性
-          let attrObj = JSON.parse(attribute)
+        const that = this
+        this.form.resetFields()
+        this.model = Object.assign({}, record)
+        if (record.attribute) {
+          const attrObj = JSON.parse(record.attribute)
           this.model.manySku = attrObj.manySku
           this.model.skuOne = attrObj.skuOne
           this.model.skuTwo = attrObj.skuTwo
@@ -503,92 +559,62 @@
         }
         this.activeKey = '1'
         this.manySkuSelected = 0
-        this.barCodeSwitch = false
         this.maxBarCodeInfo = ''
         this.visible = true
         this.meDeleteIdList = []
         this.modalStyle = ''
-        if(JSON.stringify(record) === '{}') {
+        if (JSON.stringify(record) === '{}') {
           this.fileList = []
-        } else {
-          if(this.action === 'edit') {
-            setTimeout(() => {
-              this.fileList = record.imgName
-            }, 5)
-          }
+        } else if (this.action === 'edit') {
+          setTimeout(() => { this.fileList = record.imgName }, 5)
         }
         this.$nextTick(() => {
-          this.form.setFieldsValue(pick(this.model, 'name', 'standard', 'unit', 'unitId', 'model', 'color', 'brand', 'mnemonic',
-            'categoryId','enableSerialNumber','enableBatchNumber','position','expiryNum','weight','remark','mfrs',
-            'otherField1','otherField2','otherField3','manySku','skuOne','skuTwo','skuThree'))
+          this.form.setFieldsValue(pick(
+            this.model,
+            'name', 'standard', 'unit', 'unitId', 'model', 'brand',
+            'categoryId', 'materialType', 'defaultSupplierId', 'remark', 'manySku', 'skuOne', 'skuTwo', 'skuThree'
+          ))
           autoJumpNextInput('materialHeadModal')
           autoJumpNextInput('materialDetailModal')
-        });
+        })
         this.initMaterialAttribute()
         this.loadTreeData()
+        this.loadSupplierListData()
         this.loadUnitListData()
-        // 加载子表数据
         if (this.model.id) {
-          //禁用多属性开关
-          this.switchDisabled = true
-          // 判断是否是多单位
-          if(this.model.unit){
-            this.unitChecked = false
-            this.unitStatus = false
-            this.manyUnitStatus = true
-          } else {
-            this.unitChecked = true
-            this.unitStatus = true
-            this.manyUnitStatus = false
-          }
-          //编辑状态下有多属性，则不允许修改
-          if(this.model.manySku) {
+          this.unitChecked = !this.model.unit
+          if (this.model.manySku) {
             this.attributeStatus = true
-            //加载每个多属性的下拉框
-            setTimeout(function() {
-              that.loadSkuList(that.model.manySku)
-            },1000)
+            setTimeout(() => { that.loadSkuList(that.model.manySku) }, 500)
           } else {
             this.attributeStatus = false
           }
-          let params = { materialId: this.model.id }
-          this.requestMeTableData(this.url.materialsExtendList, params, this.meTable)
+          this.requestMeTableData(this.url.materialsExtendList, { materialId: this.model.id }, this.meTable)
           this.requestDepotTableData(this.url.depotWithStock, { mId: this.model.id }, this.depotTable)
+          this.loadLiveStockBreakdown(this.model.id)
         } else {
           this.attributeStatus = false
-          this.switchDisabled = false
           this.meTable.columns[2].readonly = true
+          this.liveStockBreakdown = { total_stock: 0, by_depot: [], by_shelf: [], by_sku: [] }
           this.requestDepotTableData(this.url.depotWithStock, { mId: 0 }, this.depotTable)
         }
       },
-      /** 查询条码tab的数据 */
       requestMeTableData(url, params, tab) {
         tab.loading = true
         getAction(url, params).then(res => {
-          for (let i = 0; i < res.data.rows.length; i++) {
-            if(res.data.rows[i].sku) {
-              this.meTable.columns[2].type = FormTypes.input
-            } else {
-              this.meTable.columns[2].type = FormTypes.hidden
-            }
-          }
-          tab.dataSource = res.data.rows || []
-          this.meOldDataSource = res.data.rows || []
-          //复制新增商品-初始化条码信息
-          if(this.action === 'copyAdd') {
-            getMaxBarCode({}).then((res)=> {
-              if (res && res.code === 200) {
-                let maxBarCode = res.data.barCode
-                let meTableData = []
-                for (let i = 0; i < tab.dataSource.length; i++) {
-                  let meInfo = tab.dataSource[i]
-                  console.log(maxBarCode)
-                  console.log(addBigNumbers(maxBarCode, i+1))
-                  meInfo.barCode = addBigNumbers(maxBarCode, i+1)
-                  console.log(meInfo.barCode)
-                  meTableData.push(meInfo)
-                }
-                tab.dataSource = meTableData
+          const rows = (res.data && res.data.rows) || []
+          const hasSku = rows.some(r => r.sku)
+          this.meTable.columns[2].type = hasSku ? FormTypes.input : FormTypes.hidden
+          tab.dataSource = rows
+          this.meOldDataSource = rows
+          if (this.action === 'copyAdd') {
+            getMaxBarCode({}).then((barRes) => {
+              if (barRes && barRes.code === 200) {
+                const maxBarCode = barRes.data.barCode
+                tab.dataSource = rows.map((meInfo, i) => ({
+                  ...meInfo,
+                  barCode: addBigNumbers(maxBarCode, i + 1)
+                }))
               }
             })
           }
@@ -596,7 +622,6 @@
           tab.loading = false
         })
       },
-      /** 查询仓库tab的数据 */
       requestDepotTableData(url, params, tab) {
         tab.loading = true
         getAction(url, params).then(res => {
@@ -609,8 +634,6 @@
         this.$emit('close')
         this.visible = false
         this.modalStyle = ''
-        this.unitStatus = false
-        this.manyUnitStatus = true
         this.unitChecked = false
         this.getAllTable().then(editableTables => {
           editableTables[0].initialize()
@@ -623,61 +646,49 @@
       handleCancel () {
         this.close()
       },
-      /** 触发表单验证 */
       validateFields() {
         this.getAllTable().then(tables => {
-          /** 一次性验证主表和所有的次表 */
           return validateFormAndTables(this.form, tables)
         }).then(allValues => {
-          let formData = this.classifyIntoFormData(allValues)
-          formData.sortList = [];
-          if(formData.unit === undefined) {formData.unit = ''}
-          if(formData.unitId === undefined) {formData.unitId = ''}
-          if(this.unitChecked) {formData.unit = ''} else {formData.unitId = ''}
-          // 发起请求
+          const formData = this.classifyIntoFormData(allValues)
+          formData.sortList = []
+          if (formData.unit === undefined) formData.unit = ''
+          if (formData.unitId === undefined) formData.unitId = ''
+          if (this.unitChecked) { formData.unit = '' } else { formData.unitId = '' }
           return this.requestAddOrEdit(formData)
         }).catch(e => {
           if (e.error === VALIDATE_NO_PASSED) {
-            // 如果有未通过表单验证的子表，就自动跳转到它所在的tab
             this.activeKey = e.index == null ? this.activeKey : (e.index + 1).toString()
           } else {
             console.error(e)
           }
         })
       },
-      /** 整理成formData */
       classifyIntoFormData(allValues) {
-        let materialMain = Object.assign(this.model, allValues.formValue)
+        const materialMain = Object.assign(this.model, allValues.formValue)
         return {
-          ...materialMain, // 展开
+          ...materialMain,
           meList: allValues.tablesValue[0].values,
-          stock: allValues.tablesValue[1].values,
+          stock: allValues.tablesValue[1].values
         }
       },
-      /** 发起新增或修改的请求 */
       requestAddOrEdit(formData) {
-        //复制新增商品-初始化id和租户id
-        if(this.action === 'copyAdd') {
+        if (this.action === 'copyAdd') {
           this.model.id = ''
           this.model.tenantId = ''
           formData.id = ''
           formData.tenantId = ''
         }
-        if(formData.meList.length === 0) {
-          this.$message.warning('抱歉，请输入条码信息！');
-          return;
+        if (formData.meList.length === 0) {
+          this.$message.warning('抱歉，请输入条码信息！')
+          return
         }
-        if(formData.enableSerialNumber === '1' && formData.enableBatchNumber === '1') {
-          this.$message.warning('抱歉，序列号和批号只能选择一项！');
-          return;
+        if (formData.manySku && formData.manySku.length > 0 && formData.unitId) {
+          this.$message.warning('抱歉，多属性商品不能勾选多单位，请切换为单个单位！')
+          return
         }
-        if(formData.manySku && formData.unitId) {
-          this.$message.warning('抱歉，多属性商品不能勾选多单位，请切换为单个单位！');
-          return;
-        }
-        //校验商品是否存在，通过校验商品的名称、型号、规格、颜色、单位、制造商等
-        let param = {
-          id: this.model.id?this.model.id:0,
+        const param = {
+          id: this.model.id ? this.model.id : 0,
           name: this.model.name,
           model: this.parseParam(this.model.model),
           color: this.parseParam(this.model.color),
@@ -689,655 +700,456 @@
           unit: this.parseParam(this.model.unit),
           unitId: this.parseParam(this.model.unitId)
         }
-        checkMaterial(param).then((res)=>{
-          if(res && res.code===200) {
-            if(res.data.status){
-              this.$message.warning('抱歉，该商品已存在！');
-              return;
-            } else {
-              //进一步校验单位
-              let basicUnit = '', otherUnit = '', otherUnitTwo = '', otherUnitThree = ''
-              if(formData.unitId) {
-                let unitArr = this.unitList
-                for(let i=0; i < unitArr.length; i++) {
-                  if(unitArr[i].id == formData.unitId) {
-                    basicUnit = unitArr[i].basicUnit
-                    otherUnit = unitArr[i].otherUnit
-                    if(unitArr[i].otherUnitTwo) {
-                      otherUnitTwo = unitArr[i].otherUnitTwo
-                    }
-                    if(unitArr[i].otherUnitThree) {
-                      otherUnitThree = unitArr[i].otherUnitThree
-                    }
-                  }
-                }
-              }
-              if(!formData.unit) {
-                //此时为多单位
-                if (formData.meList.length<2){
-                  this.$message.warning('多单位的商品条码行数至少要有两行，请再新增一行条码信息！');
-                  return;
-                }
-                if(formData.meList[0].commodityUnit != basicUnit) {
-                  this.$message.warning('条码之后的单位填写有误，单位【' + formData.meList[0].commodityUnit
-                    + '】请修改为【' + basicUnit + '】！');
-                  return;
-                }
-                if(formData.meList[1].commodityUnit != otherUnit) {
-                  this.$message.warning('条码之后的单位填写有误，单位【' + formData.meList[1].commodityUnit
-                    + '】请修改为【' + otherUnit + '】！');
-                  return;
-                }
-              }
-              let skuCount = 0
-              for(let i=0; i<formData.meList.length; i++) {
-                let commodityUnit = formData.meList[i].commodityUnit;
-                if(formData.unit) {
-                  if(commodityUnit != formData.unit) {
-                    this.$message.warning('条码之后的单位填写有误，单位【' + commodityUnit + '】请修改为【'
-                      + formData.unit + '】！');
-                    return;
-                  }
-                } else if(formData.unitId) {
-                  if(commodityUnit != basicUnit && commodityUnit != otherUnit && commodityUnit != otherUnitTwo && commodityUnit != otherUnitThree) {
-                    let warnInfo = '条码之后的单位填写有误，单位【' + commodityUnit + '】请修改为【' + basicUnit+ '】或【' + otherUnit+ '】'
-                    if(otherUnitTwo) {
-                      warnInfo += '或【' + otherUnitTwo+ '】'
-                    }
-                    if(otherUnitThree) {
-                      warnInfo += '或【' + otherUnitThree+ '】'
-                    }
-                    warnInfo += '！'
-                    this.$message.warning(warnInfo);
-                    return;
-                  }
-                }
-                if(formData.sku) {
-                  skuCount++
-                }
-              }
-              //对最低和最高安全库存进行校验
-              for (let i = 0; i < formData.stock.length; i++) {
-                let depotStockObj = formData.stock[i]
-                if(skuCount && depotStockObj.initStock && depotStockObj.initStock-0) {
-                  this.$message.warning('抱歉，多属性商品不能录入期初库存，建议进行盘点录入！')
-                  return
-                }
-                if(formData.enableSerialNumber === '1' && depotStockObj.initStock && depotStockObj.initStock-0) {
-                  this.$message.warning('抱歉，序列号商品不能录入期初库存，建议进行入库单据录入！')
-                  return
-                }
-                if(formData.enableBatchNumber === '1' && depotStockObj.initStock && depotStockObj.initStock-0) {
-                  this.$message.warning('抱歉，批号商品不能录入期初库存，建议进行入库单据录入！')
-                  return
-                }
-                if(depotStockObj.lowSafeStock && depotStockObj.highSafeStock) {
-                  if(depotStockObj.lowSafeStock-0 > depotStockObj.highSafeStock-0) {
-                    this.$message.warning('抱歉，' + depotStockObj.name + '的最低安全库存大于最高安全库存！')
-                    return
-                  }
-                }
-              }
-              //图片校验
-              if(this.fileList && this.fileList.length > 0) {
-                formData.imgName = this.fileList
-                let fileArr = this.fileList.split(',')
-                if(fileArr.length > 4) {
-                  this.$message.warning('抱歉，商品图片不能超过4张！');
-                  return
-                }
-              } else {
-                formData.imgName = ''
-              }
-              formData.meDeleteIdList = this.meDeleteIdList
-              //接口调用
-              let url = this.url.add, method = 'post'
-              if (this.model.id) {
-                url = this.url.edit
-                method = 'put'
-              }
-              const that = this;
-              this.confirmLoading = true
-              httpAction(url, formData, method).then((res) => {
-                if(res.code === 200){
-                  that.$emit('ok');
-                  that.confirmLoading = false
-                  that.close();
-                }else{
-                  that.$message.warning(res.data.message);
-                  that.confirmLoading = false
-                }
-              }).finally(() => {
-              })
+        checkMaterial(param).then((res) => {
+          if (res && res.code === 200) {
+            if (res.data.status) {
+              this.$message.warning('抱歉，该商品已存在！')
+              return
             }
+            let basicUnit = '', otherUnit = '', otherUnitTwo = '', otherUnitThree = ''
+            if (formData.unitId) {
+              const matched = this.unitList.find(u => u.id == formData.unitId)
+              if (matched) {
+                basicUnit = matched.basicUnit || ''
+                otherUnit = matched.otherUnit || ''
+                otherUnitTwo = matched.otherUnitTwo || ''
+                otherUnitThree = matched.otherUnitThree || ''
+              }
+            }
+            if (!formData.unit) {
+              if (formData.meList.length < 2) {
+                this.$message.warning('多单位的商品条码行数至少要有两行，请再新增一行条码信息！')
+                return
+              }
+              if (formData.meList[0].commodityUnit != basicUnit) {
+                this.$message.warning(`条码之后的单位填写有误，单位【${formData.meList[0].commodityUnit}】请修改为【${basicUnit}】！`)
+                return
+              }
+              if (formData.meList[1].commodityUnit != otherUnit) {
+                this.$message.warning(`条码之后的单位填写有误，单位【${formData.meList[1].commodityUnit}】请修改为【${otherUnit}】！`)
+                return
+              }
+            }
+            let skuCount = 0
+            for (let i = 0; i < formData.meList.length; i++) {
+              const commodityUnit = formData.meList[i].commodityUnit
+              if (formData.unit) {
+                if (commodityUnit != formData.unit) {
+                  this.$message.warning(`条码之后的单位填写有误，单位【${commodityUnit}】请修改为【${formData.unit}】！`)
+                  return
+                }
+              } else if (formData.unitId) {
+                const allowed = [basicUnit, otherUnit, otherUnitTwo, otherUnitThree].filter(Boolean)
+                if (!allowed.includes(commodityUnit)) {
+                  this.$message.warning(`条码之后的单位填写有误，单位【${commodityUnit}】请修改为【${allowed.join('】或【')}】！`)
+                  return
+                }
+              }
+              if (formData.meList[i].sku) {
+                skuCount++
+              }
+            }
+            for (let i = 0; i < formData.stock.length; i++) {
+              const depotStockObj = formData.stock[i]
+              if (skuCount && depotStockObj.initStock && depotStockObj.initStock - 0) {
+                this.$message.warning('抱歉，多属性商品不能录入期初库存，建议进行入库单据录入！')
+                return
+              }
+              if (depotStockObj.lowSafeStock && depotStockObj.highSafeStock) {
+                if (depotStockObj.lowSafeStock - 0 > depotStockObj.highSafeStock - 0) {
+                  this.$message.warning(`抱歉，${depotStockObj.name}的最低安全库存大于最高安全库存！`)
+                  return
+                }
+              }
+            }
+            if (this.fileList && this.fileList.length > 0) {
+              formData.imgName = this.fileList
+              if (this.fileList.split(',').length > 10) {
+                this.$message.warning('抱歉，商品图片不能超过10张！')
+                return
+              }
+            } else {
+              formData.imgName = ''
+            }
+            formData.meDeleteIdList = this.meDeleteIdList
+            const url = this.model.id ? this.url.edit : this.url.add
+            const method = this.model.id ? 'put' : 'post'
+            this.confirmLoading = true
+            httpAction(url, formData, method).then((saveRes) => {
+              if (saveRes.code === 200) {
+                this.$emit('ok')
+                this.confirmLoading = false
+                this.close()
+              } else {
+                this.$message.warning((saveRes.data && saveRes.data.message) || '保存失败')
+                this.confirmLoading = false
+              }
+            })
           }
         })
       },
       parseParam(param) {
-        return param ? param: ""
+        return param ? param : ''
       },
-      validateBarCode(type, value, row, column, callback, target) {
-        let params = {
+      validateBarCode(type, value, row, column, callback) {
+        const params = {
           barCode: value,
-          id: row.id.length >= 20?0: row.id
-        };
-        checkMaterialBarCode(params).then((res)=>{
-          if(res && res.code===200) {
-            if(!res.data.status){
-              callback(true);
+          id: row.id.length >= 20 ? 0 : row.id
+        }
+        checkMaterialBarCode(params).then((res) => {
+          if (res && res.code === 200) {
+            if (!res.data.status) {
+              callback(true)
             } else {
-              callback(false, '该条码已经存在');
+              callback(false, '该条码已经存在')
             }
           } else {
-            callback(false, res.data);
-          }
-        });
-      },
-      loadTreeData(){
-        let that = this;
-        let params = {};
-        params.id='';
-        queryMaterialCategoryTreeList(params).then((res)=>{
-          if(res){
-            that.categoryTree = [];
-            for (let i = 0; i < res.length; i++) {
-              let temp = res[i];
-              that.categoryTree.push(temp);
-            }
+            callback(false, res.data)
           }
         })
       },
-      loadUnitListData(){
-        let that = this;
-        let params = {};
-        params.currentPage = 1;
-        params.pageSize = 100;
-        getAction('/unit/getAllList', params).then((res) => {
-          if(res){
-            that.unitList = res.data;
+      loadTreeData() {
+        queryMaterialCategoryTreeList({ id: '' }).then((res) => {
+          if (res) this.categoryTree = res
+        })
+      },
+      loadSupplierListData() {
+        postAction('/supplier/findBySelect_sup', { limit: 500 }).then((res) => {
+          if (Array.isArray(res)) {
+            this.supplierList = res
           }
+        })
+      },
+      loadUnitListData() {
+        getAction('/unit/getAllList', { currentPage: 1, pageSize: 100 }).then((res) => {
+          if (res) this.unitList = res.data || []
         })
       },
       onManySkuChange(value) {
         this.manySkuSelected = value.length
-        //控制多属性下拉框中选择项的状态
-        if(value.length < 3){
-          this.materialAttributeList.forEach((item,index,array)=>{
-            (array.indexOf(item.value) === -1)?Vue.set(array[index], 'disabled', false):''
-          })
-        }else{
-          this.materialAttributeList.forEach((item,index,array)=>{
-            (value.indexOf(item.value) === -1)?Vue.set(array[index], 'disabled', true):''
-          })
-        }
-        //更新属性1和属性2和属性3的下拉框
-        if(value.length <= 3) {
-          let skuOneId = value[0]
-          let skuTwoId = value[1]
-          let skuThreeId = value[2]
+        this.materialAttributeList.forEach((item, index, array) => {
+          const disabled = value.length >= 3 && value.indexOf(item.value) === -1
+          Vue.set(array[index], 'disabled', disabled)
+        })
+        if (value.length <= 3) {
+          const [skuOneId, skuTwoId, skuThreeId] = value
           this.materialAttributeList.forEach(item => {
-            if(item.value === skuOneId) {
-              this.skuOneTitle = item.name
-            }
-            if(item.value === skuTwoId) {
-              this.skuTwoTitle = item.name
-            }
-            if(item.value === skuThreeId) {
-              this.skuThreeTitle = item.name
-            }
+            if (item.value === skuOneId) this.skuOneTitle = item.name
+            if (item.value === skuTwoId) this.skuTwoTitle = item.name
+            if (item.value === skuThreeId) this.skuThreeTitle = item.name
           })
-          if(skuOneId) {
-            getMaterialAttributeValueListById({'id': skuOneId}).then((res)=>{
-              this.skuOneList = res? res:[]
-            })
-          }
-          if(skuTwoId) {
-            getMaterialAttributeValueListById({'id': skuTwoId}).then((res)=>{
-              this.skuTwoList = res? res:[]
-            })
-          }
-          if(skuThreeId) {
-            getMaterialAttributeValueListById({'id': skuThreeId}).then((res)=>{
-              this.skuThreeList = res? res:[]
-            })
-          }
+          if (skuOneId) getMaterialAttributeValueListById({ id: skuOneId }).then(res => { this.skuOneList = res || [] })
+          if (skuTwoId) getMaterialAttributeValueListById({ id: skuTwoId }).then(res => { this.skuTwoList = res || [] })
+          if (skuThreeId) getMaterialAttributeValueListById({ id: skuThreeId }).then(res => { this.skuThreeList = res || [] })
         }
-        //控制条码列表中的多属性列
-        if(value.length>0) {
-          this.meTable.columns[2].type = FormTypes.input
-        } else {
-          this.meTable.columns[2].type = FormTypes.hidden
-        }
-        this.barCodeSwitch = false;
+        this.meTable.columns[2].type = value.length > 0 ? FormTypes.input : FormTypes.hidden
         this.meTable.dataSource = []
       },
-      //编辑页面加载的时候加载存在的sku
       loadSkuList(value) {
         this.manySkuSelected = value.length
-        //更新属性1和属性2和属性3的下拉框
-        if(value.length <= 3) {
-          let skuOneId = value[0]
-          let skuTwoId = value[1]
-          let skuThreeId = value[2]
+        if (value.length <= 3) {
+          const [skuOneId, skuTwoId, skuThreeId] = value
           this.materialAttributeList.forEach(item => {
-            if(item.value === skuOneId) {
-              this.skuOneTitle = item.name
-            }
-            if(item.value === skuTwoId) {
-              this.skuTwoTitle = item.name
-            }
-            if(item.value === skuThreeId) {
-              this.skuThreeTitle = item.name
-            }
+            if (item.value === skuOneId) this.skuOneTitle = item.name
+            if (item.value === skuTwoId) this.skuTwoTitle = item.name
+            if (item.value === skuThreeId) this.skuThreeTitle = item.name
           })
-          if(skuOneId) {
-            getMaterialAttributeValueListById({'id': skuOneId}).then((res)=>{
-              this.skuOneList = res? res:[]
+          if (skuOneId) {
+            getMaterialAttributeValueListById({ id: skuOneId }).then(res => {
+              this.skuOneList = res || []
               this.form.setFieldsValue(pick(this.model, 'skuOne'))
             })
           }
-          if(skuTwoId) {
-            getMaterialAttributeValueListById({'id': skuTwoId}).then((res)=>{
-              this.skuTwoList = res? res:[]
+          if (skuTwoId) {
+            getMaterialAttributeValueListById({ id: skuTwoId }).then(res => {
+              this.skuTwoList = res || []
               this.form.setFieldsValue(pick(this.model, 'skuTwo'))
             })
           }
-          if(skuThreeId) {
-            getMaterialAttributeValueListById({'id': skuThreeId}).then((res)=>{
-              this.skuThreeList = res? res:[]
+          if (skuThreeId) {
+            getMaterialAttributeValueListById({ id: skuThreeId }).then(res => {
+              this.skuThreeList = res || []
               this.form.setFieldsValue(pick(this.model, 'skuThree'))
             })
           }
         }
-        this.barCodeSwitch = false
       },
       onSkuChange() {
-        let skuOneData = this.form.getFieldValue('skuOne')
-        let skuTwoData = this.form.getFieldValue('skuTwo')
-        let skuThreeData = this.form.getFieldValue('skuThree')
-        this.autoSkuList(skuOneData, skuTwoData, skuThreeData)
+        this.autoSkuList(
+          this.form.getFieldValue('skuOne'),
+          this.form.getFieldValue('skuTwo'),
+          this.form.getFieldValue('skuThree')
+        )
       },
       onSkuOneDeSelect(value) {
-        let skuOneData = this.form.getFieldValue('skuOne')
-        let skuTwoData = this.form.getFieldValue('skuTwo')
-        let skuThreeData = this.form.getFieldValue('skuThree')
+        const skuOneData = this.form.getFieldValue('skuOne')
         removeByVal(skuOneData, value)
-        this.autoSkuList(skuOneData, skuTwoData, skuThreeData)
+        this.autoSkuList(skuOneData, this.form.getFieldValue('skuTwo'), this.form.getFieldValue('skuThree'))
       },
       onSkuTwoDeSelect(value) {
-        let skuOneData = this.form.getFieldValue('skuOne')
-        let skuTwoData = this.form.getFieldValue('skuTwo')
-        let skuThreeData = this.form.getFieldValue('skuThree')
+        const skuTwoData = this.form.getFieldValue('skuTwo')
         removeByVal(skuTwoData, value)
-        this.autoSkuList(skuOneData, skuTwoData, skuThreeData)
+        this.autoSkuList(this.form.getFieldValue('skuOne'), skuTwoData, this.form.getFieldValue('skuThree'))
       },
       onSkuThreeDeSelect(value) {
-        let skuOneData = this.form.getFieldValue('skuOne')
-        let skuTwoData = this.form.getFieldValue('skuTwo')
-        let skuThreeData = this.form.getFieldValue('skuThree')
+        const skuThreeData = this.form.getFieldValue('skuThree')
         removeByVal(skuThreeData, value)
-        this.autoSkuList(skuOneData, skuTwoData, skuThreeData)
+        this.autoSkuList(this.form.getFieldValue('skuOne'), this.form.getFieldValue('skuTwo'), skuThreeData)
       },
       autoSkuList(skuOneData, skuTwoData, skuThreeData) {
-        let unit = this.form.getFieldValue('unit')
-        //计算多属性已经选择了几个
-        let skuArr = []
-        if(this.getNumByField('skuOne')) {
-          skuArr.push(skuOneData)
+        const unit = this.form.getFieldValue('unit')
+        const skuArr = [skuOneData, skuTwoData, skuThreeData].filter(arr => arr && arr.length > 0)
+        const barCodeSku = []
+        if (skuArr.length === 1) {
+          skuArr[0].forEach(a => barCodeSku.push(a))
+        } else if (skuArr.length === 2) {
+          skuArr[0].forEach(a => skuArr[1].forEach(b => barCodeSku.push(`${a}/${b}`)))
+        } else if (skuArr.length === 3) {
+          skuArr[0].forEach(a => skuArr[1].forEach(b => skuArr[2].forEach(c => barCodeSku.push(`${a}/${b}/${c}`))))
         }
-        if(this.getNumByField('skuTwo')) {
-          skuArr.push(skuTwoData)
-        }
-        if(this.getNumByField('skuThree')) {
-          skuArr.push(skuThreeData)
-        }
-        let skuArrOne = skuArr[0]
-        let skuArrTwo = skuArr[1]
-        let skuArrThree = skuArr[2]
-        let count = this.getNumByField('skuOne') + this.getNumByField('skuTwo') + this.getNumByField('skuThree')
-        let barCodeSku = []
-        if(count === 1) {
-          let skuArrOnly = []
-          if(this.getNumByField('skuOne')) {
-            skuArrOnly = skuOneData
-          } else if(this.getNumByField('skuTwo')) {
-            skuArrOnly = skuTwoData
-          } else if(this.getNumByField('skuThree')) {
-            skuArrOnly = skuThreeData
-          }
-          for (let i = 0; i < skuArrOnly.length; i++) {
-            barCodeSku.push(skuArrOnly[i])
-          }
-        } else if(count === 2) {
-          for (let i = 0; i < skuArrOne.length; i++) {
-            for (let j = 0; j < skuArrTwo.length; j++) {
-              barCodeSku.push(skuArrOne[i] + '/' + skuArrTwo[j])
-            }
-          }
-        } else if(count === 3) {
-          for (let i = 0; i < skuArrOne.length; i++) {
-            for (let j = 0; j < skuArrTwo.length; j++) {
-              for (let k = 0; k < skuArrThree.length; k++) {
-                barCodeSku.push(skuArrOne[i] + '/' + skuArrTwo[j] + '/' + skuArrThree[k])
-              }
-            }
-          }
-        }
-        let meTableData = []
-        getMaxBarCode({}).then((res)=>{
-          if(res && res.code===200) {
+        getMaxBarCode({}).then((res) => {
+          if (res && res.code === 200) {
             let k = 0
-            let maxBarCode = res.data.barCode
-            for (let i = 0; i < barCodeSku.length; i++) {
-              let currentBarCode = ''
-              let currentId = ''
-              let purchaseDecimal = ''
-              let commodityDecimal = ''
-              let wholesaleDecimal = ''
-              let lowDecimal = ''
-              for (let j = 0; j < this.meOldDataSource.length; j++) {
-                if(barCodeSku[i] === this.meOldDataSource[j].sku) {
-                  currentBarCode = this.meOldDataSource[j].barCode
-                  currentId = this.meOldDataSource[j].id
-                  purchaseDecimal = this.meOldDataSource[j].purchaseDecimal
-                  commodityDecimal = this.meOldDataSource[j].commodityDecimal
-                  wholesaleDecimal = this.meOldDataSource[j].wholesaleDecimal
-                  lowDecimal = this.meOldDataSource[j].lowDecimal
+            const maxBarCode = res.data.barCode
+            this.meTable.dataSource = barCodeSku.map(sku => {
+              const old = this.meOldDataSource.find(item => item.sku === sku)
+              if (old) {
+                return {
+                  id: old.id,
+                  barCode: old.barCode,
+                  commodityUnit: unit,
+                  sku,
+                  skuImg: old.skuImg || '',
+                  purchaseDecimal: old.purchaseDecimal,
+                  commodityDecimal: old.commodityDecimal,
+                  wholesaleDecimal: old.wholesaleDecimal,
+                  lowDecimal: old.lowDecimal
                 }
               }
-              if(currentBarCode) {
-                //此时说明该sku之前就存在
-                meTableData.push({id: currentId, barCode: currentBarCode, commodityUnit: unit, sku: barCodeSku[i],
-                  purchaseDecimal: purchaseDecimal, commodityDecimal: commodityDecimal,
-                  wholesaleDecimal: wholesaleDecimal, lowDecimal: lowDecimal})
-              } else {
-                k = k+1
-                currentBarCode = addBigNumbers(maxBarCode, k)
-                meTableData.push({barCode: currentBarCode, commodityUnit: unit, sku: barCodeSku[i]})
-              }
-            }
-            this.meTable.dataSource = meTableData
+              k += 1
+              return { barCode: addBigNumbers(maxBarCode, k), commodityUnit: unit, sku, skuImg: '' }
+            })
           }
         })
       },
-      getNumByField(field) {
-        let num = 0
-        if(this.form.getFieldValue(field)) {
-          if(this.form.getFieldValue(field).length>0) {
-            num = 1
-          }
-        }
-        return num
-      },
       onAdded(event) {
         const { row, target } = event
-        let unit = ''
-        if(this.unitStatus == false) {
-          unit = this.form.getFieldValue('unit')
-        }
-        if(this.maxBarCodeInfo === '') {
-          getMaxBarCode({}).then((res)=> {
+        const unit = this.unitChecked ? '' : (this.form.getFieldValue('unit') || '')
+        if (this.maxBarCodeInfo === '') {
+          getMaxBarCode({}).then((res) => {
             if (res && res.code === 200) {
-              this.maxBarCodeInfo = res.data.barCode
-              this.maxBarCodeInfo = addBigNumbers(this.maxBarCodeInfo, 1)
-              target.setValues([{rowKey: row.id, values: {barCode: this.maxBarCodeInfo, commodityUnit: unit?unit:''}}])
+              this.maxBarCodeInfo = addBigNumbers(res.data.barCode, 1)
+              target.setValues([{ rowKey: row.id, values: { barCode: this.maxBarCodeInfo, commodityUnit: unit } }])
             }
           })
         } else {
           this.maxBarCodeInfo = addBigNumbers(this.maxBarCodeInfo, 1)
-          target.setValues([{rowKey: row.id, values: {barCode: this.maxBarCodeInfo, commodityUnit: unit?unit:''}}])
+          target.setValues([{ rowKey: row.id, values: { barCode: this.maxBarCodeInfo, commodityUnit: unit } }])
         }
       },
       onDeleted(value) {
-        this.meDeleteIdList = (value)
+        this.meDeleteIdList = value
       },
-      //单元值改变一个字符就触发一次
       onValueChange(event) {
-        const { type, row, column, value, target } = event
-        switch(column.key) {
-          case "purchaseDecimal":
-          case "commodityDecimal":
-          case "wholesaleDecimal":
-          case "lowDecimal":
-            this.changeDecimalByValue(row)
-            break;
+        const { row, column } = event
+        if (['purchaseDecimal', 'commodityDecimal', 'wholesaleDecimal', 'lowDecimal'].includes(column.key)) {
+          this.changeDecimalByValue(row)
         }
       },
-      //修改商品明细中的价格触发计算
       changeDecimalByValue(row) {
-        let unitArr = this.unitList
-        let basicUnit = '', otherUnit = '', ratio = 1, otherUnitTwo = '', ratioTwo = 1, otherUnitThree = '', ratioThree = 1
-        for (let i = 0; i < unitArr.length; i++) {
-          if(unitArr[i].id === this.form.getFieldValue('unitId')) {
-            basicUnit = unitArr[i].basicUnit
-            otherUnit = unitArr[i].otherUnit
-            ratio = unitArr[i].ratio
-            if(unitArr[i].otherUnitTwo) {
-              otherUnitTwo = unitArr[i].otherUnitTwo
-              ratioTwo = unitArr[i].ratioTwo
-            }
-            if(unitArr[i].otherUnitThree) {
-              otherUnitThree = unitArr[i].otherUnitThree
-              ratioThree = unitArr[i].ratioThree
-            }
+        const matched = this.unitList.find(u => u.id === this.form.getFieldValue('unitId'))
+        if (!matched || row.commodityUnit !== matched.basicUnit) return
+        const { ratio = 1, otherUnitTwo, ratioTwo = 1, otherUnitThree, ratioThree = 1 } = matched
+        this.$refs.editableMeTable.getValues((error, values) => {
+          if (!values || !values.length) return
+          const base = values[0]
+          const fields = ['purchaseDecimal', 'commodityDecimal', 'wholesaleDecimal', 'lowDecimal']
+          for (let i = 1; i < values.length; i++) {
+            const curRatio = (otherUnitTwo && i === 2) ? ratioTwo : ((otherUnitThree && i === 3) ? ratioThree : ratio)
+            fields.forEach(f => {
+              if (base[f]) values[i][f] = (base[f] * curRatio).toFixed(2)
+            })
           }
-        }
-        if(row.commodityUnit === basicUnit) {
-          this.$refs.editableMeTable.getValues((error, values) => {
-            let mArr = values, basicPurchaseDecimal='', basicCommodityDecimal='', basicWholesaleDecimal='', basicLowDecimal=''
-            for (let i = 0; i < mArr.length; i++) {
-              let mInfo = mArr[i]
-              if(i===0) {
-                basicPurchaseDecimal = mInfo.purchaseDecimal
-                basicCommodityDecimal = mInfo.commodityDecimal
-                basicWholesaleDecimal = mInfo.wholesaleDecimal
-                basicLowDecimal = mInfo.lowDecimal
-              } else {
-                //副单位进行换算
-                if(basicPurchaseDecimal) { mInfo.purchaseDecimal = (basicPurchaseDecimal*ratio).toFixed(2)}
-                if(basicCommodityDecimal) { mInfo.commodityDecimal = (basicCommodityDecimal*ratio).toFixed(2)}
-                if(basicWholesaleDecimal) { mInfo.wholesaleDecimal = (basicWholesaleDecimal*ratio).toFixed(2)}
-                if(basicLowDecimal) { mInfo.lowDecimal = (basicLowDecimal*ratio).toFixed(2)}
-                if(otherUnitTwo && i===2) {
-                  if(basicPurchaseDecimal) { mInfo.purchaseDecimal = (basicPurchaseDecimal*ratioTwo).toFixed(2)}
-                  if(basicCommodityDecimal) { mInfo.commodityDecimal = (basicCommodityDecimal*ratioTwo).toFixed(2)}
-                  if(basicWholesaleDecimal) { mInfo.wholesaleDecimal = (basicWholesaleDecimal*ratioTwo).toFixed(2)}
-                  if(basicLowDecimal) { mInfo.lowDecimal = (basicLowDecimal*ratioTwo).toFixed(2)}
-                }
-                if(otherUnitThree && i===3) {
-                  if(basicPurchaseDecimal) { mInfo.purchaseDecimal = (basicPurchaseDecimal*ratioThree).toFixed(2)}
-                  if(basicCommodityDecimal) { mInfo.commodityDecimal = (basicCommodityDecimal*ratioThree).toFixed(2)}
-                  if(basicWholesaleDecimal) { mInfo.wholesaleDecimal = (basicWholesaleDecimal*ratioThree).toFixed(2)}
-                  if(basicLowDecimal) { mInfo.lowDecimal = (basicLowDecimal*ratioThree).toFixed(2)}
-                }
-              }
-            }
-            this.meTable.dataSource = mArr
-          })
-        }
+          this.meTable.dataSource = values
+        })
       },
       batchSetPrice(type) {
-        if(this.manySkuSelected>0 || this.model.id){
-          this.$refs.priceModalForm.add(type);
-          this.$refs.priceModalForm.disableSubmit = false;
-        } else {
-          this.$message.warning('抱歉，只有开启多属性才能进行批量操作！');
-        }
-      },
-      batchSetStock(type) {
-        this.$refs.stockModalForm.add(type);
-        this.$refs.stockModalForm.disableSubmit = false;
+        this.$refs.priceModalForm.add(type)
+        this.$refs.priceModalForm.disableSubmit = false
       },
       batchSetPriceModalFormOk(price, batchType) {
-        let arr = this.meTable.dataSource
-        if(arr.length === 0) {
-          this.$message.warning('请先录入条码、单位等信息！');
-        } else {
-          let meTableData = []
-          for (let i = 0; i < arr.length; i++) {
-            let meInfo = {barCode: arr[i].barCode, commodityUnit: arr[i].commodityUnit, sku: arr[i].sku,
-              purchaseDecimal: arr[i].purchaseDecimal, commodityDecimal: arr[i].commodityDecimal,
-              wholesaleDecimal: arr[i].wholesaleDecimal, lowDecimal: arr[i].lowDecimal}
-            if(batchType === 'purchase') {
-              meInfo.purchaseDecimal = price-0
-            } else if(batchType === 'commodity') {
-              meInfo.commodityDecimal = price-0
-            } else if(batchType === 'wholesale') {
-              meInfo.wholesaleDecimal = price-0
-            } else if(batchType === 'low') {
-              meInfo.lowDecimal = price-0
-            }
-            if(arr[i].id) {
-              meInfo.id = arr[i].id
-            }
-            meTableData.push(meInfo)
-          }
-          this.meTable.dataSource = meTableData
+        const arr = this.meTable.dataSource
+        if (arr.length === 0) {
+          this.$message.warning('请先录入条码、单位等信息！')
+          return
         }
-      },
-      batchSetStockModalFormOk(stock, batchType) {
-        let arr = this.depotTable.dataSource
-        let depotTableData = []
-        for (let i = 0; i < arr.length; i++) {
-          let depotInfo = {name: arr[i].name, initStock: arr[i].initStock,
-            lowSafeStock: arr[i].lowSafeStock, highSafeStock: arr[i].highSafeStock}
-          if (batchType === 'initStock') {
-            depotInfo.initStock = stock - 0
-          } else if (batchType === 'lowSafeStock') {
-            depotInfo.lowSafeStock = stock - 0
-          } else if (batchType === 'highSafeStock') {
-            depotInfo.highSafeStock = stock - 0
-          }
-          if (arr[i].id) {
-            depotInfo.id = arr[i].id
-          }
-          depotTableData.push(depotInfo)
+        const fieldMap = {
+          purchase: 'purchaseDecimal',
+          commodity: 'commodityDecimal',
+          wholesale: 'wholesaleDecimal',
+          low: 'lowDecimal'
         }
-        this.depotTable.dataSource = depotTableData
+        const field = fieldMap[batchType]
+        this.meTable.dataSource = arr.map(item => ({
+          ...item,
+          ...(field ? { [field]: price - 0 } : {})
+        }))
       },
       initMaterialAttribute() {
-        getMaterialAttributeNameList().then((res)=>{
-          if(res) {
-            this.materialAttributeList = res
+        return getMaterialAttributeNameList().then((res) => {
+          if (res) {
+            const cur = this.form.getFieldValue('manySku') || []
+            this.materialAttributeList = res.map(item => ({
+              ...item,
+              disabled: cur.length >= 3 && cur.indexOf(item.value) === -1
+            }))
           }
+          return this.materialAttributeList
         })
       },
-      loadParseMaterialProperty() {
-        let mpList = Vue.ls.get('materialPropertyList')
-        for (let i = 0; i < mpList.length; i++) {
-          if (mpList[i].nativeName === "扩展1") {
-            this.mpShort.otherField1.name = mpList[i].anotherName
+      openQuickAddAttribute() {
+        this.$refs.attrModalForm.add()
+        this.$refs.attrModalForm.title = '快速新增多属性'
+        this.$refs.attrModalForm.isReadOnly = false
+      },
+      attrModalFormOk(createdData) {
+        const createdName = createdData && createdData.attributeName ? String(createdData.attributeName).trim() : ''
+        this.initMaterialAttribute().then((list) => {
+          if (!createdName || !Array.isArray(list)) return
+          const matched = list.find(item => item.name === createdName)
+          if (!matched) return
+          const cur = Array.isArray(this.form.getFieldValue('manySku')) ? [...this.form.getFieldValue('manySku')] : []
+          if (!this.attributeStatus && cur.length < 3 && cur.indexOf(matched.value) === -1) {
+            cur.push(matched.value)
+            this.form.setFieldsValue({ manySku: cur })
+            this.onManySkuChange(cur)
           }
-          if (mpList[i].nativeName === "扩展2") {
-            this.mpShort.otherField2.name = mpList[i].anotherName
+          this.$message.success(`已新增并加载属性「${createdName}」`)
+        })
+      },
+      quickAppendSkuValue(slotIdx) {
+        const fieldKeys = ['skuOne', 'skuTwo', 'skuThree']
+        const listKeys = ['skuOneList', 'skuTwoList', 'skuThreeList']
+        const fieldKey = fieldKeys[slotIdx]
+        const listKey = listKeys[slotIdx]
+        const rawVal = (this.quickSkuValue[fieldKey] || '').trim()
+        if (!rawVal) return
+        const manySku = this.form.getFieldValue('manySku') || []
+        const attrId = manySku[slotIdx]
+        if (!attrId) return
+        postAction('/materialAttribute/appendValue', { id: Number(attrId), value: rawVal }).then((res) => {
+          if (res && res.code === 200) {
+            const rows = (res.data && res.data.rows) || []
+            this[listKey] = rows
+            this.quickSkuValue[fieldKey] = ''
+            const curSelected = Array.isArray(this.form.getFieldValue(fieldKey)) ? [...this.form.getFieldValue(fieldKey)] : []
+            if (curSelected.indexOf(rawVal) === -1) {
+              curSelected.push(rawVal)
+              this.form.setFieldsValue({ [fieldKey]: curSelected })
+              this.onSkuChange()
+            }
+            this.$message.success(`已补充属性值「${rawVal}」`)
+          } else {
+            this.$message.warning((res && res.data && res.data.message) || '补充属性值失败')
           }
-          if (mpList[i].nativeName === "扩展3") {
-            this.mpShort.otherField3.name = mpList[i].anotherName
-          }
-        }
+        })
       },
       handleNameChange(e) {
-        let that = this
-        if(e.target.value) {
-          if(this.setTimeFlag != null){
-            clearTimeout(this.setTimeFlag)
-          }
-          this.setTimeFlag = setTimeout(()=>{
-            changeNameToPinYin({name: e.target.value}).then((res) => {
+        const val = e.target.value
+        if (val) {
+          if (this.setTimeFlag != null) clearTimeout(this.setTimeFlag)
+          this.setTimeFlag = setTimeout(() => {
+            changeNameToPinYin({ name: val }).then((res) => {
               if (res && res.code === 200) {
-                that.form.setFieldsValue({'mnemonic':res.data})
-              } else {
-                that.$message.warning(res.data)
+                this.model.mnemonic = res.data
               }
             })
-          },500)
+          }, 500)
         } else {
-          that.form.setFieldsValue({'mnemonic':''})
+          this.model.mnemonic = ''
         }
       },
-      onlyUnitOnChange(e) {
+      onlyUnitOnChange(val) {
+        const unitVal = (val && val.target) ? val.target.value : (val || '')
         this.$refs.editableMeTable.getValues((error, values) => {
-          let mArr = values
-          for (let i = 0; i < mArr.length; i++) {
-            let mInfo = mArr[i]
-            mInfo.commodityUnit = e.target.value
-          }
-          this.meTable.dataSource = mArr
+          this.meTable.dataSource = (values || []).map(m => ({ ...m, commodityUnit: unitVal }))
         })
+      },
+      addCustomSingleUnit() {
+        const val = (this.customUnitInput || '').trim()
+        if (!val) return
+        if (this.customSingleUnits.indexOf(val) === -1 && this.defaultSingleUnits.indexOf(val) === -1) {
+          this.customSingleUnits.push(val)
+        }
+        this.form.setFieldsValue({ unit: val })
+        this.onlyUnitOnChange(val)
+        this.customUnitInput = ''
       },
       manyUnitOnChange(value) {
-        let unitArr = this.unitList
-        let basicUnit = '', otherUnit = '', ratio = 1, otherUnitTwo = '', ratioTwo = 1, otherUnitThree = '', ratioThree = 1
-        for (let i = 0; i < unitArr.length; i++) {
-          if(unitArr[i].id === value) {
-            basicUnit = unitArr[i].basicUnit
-            otherUnit = unitArr[i].otherUnit
-            ratio = unitArr[i].ratio
-            if(unitArr[i].otherUnitTwo) {
-              otherUnitTwo = unitArr[i].otherUnitTwo
-              ratioTwo = unitArr[i].ratioTwo
-            }
-            if(unitArr[i].otherUnitThree) {
-              otherUnitThree = unitArr[i].otherUnitThree
-              ratioThree = unitArr[i].ratioThree
-            }
-          }
-        }
+        const matched = this.unitList.find(u => u.id === value)
+        if (!matched) return
+        const { basicUnit, otherUnit, ratio = 1, otherUnitTwo, ratioTwo = 1, otherUnitThree, ratioThree = 1 } = matched
         this.$refs.editableMeTable.getValues((error, values) => {
-          let mArr = values, basicPurchaseDecimal='', basicCommodityDecimal='', basicWholesaleDecimal='', basicLowDecimal=''
-          for (let i = 0; i < mArr.length; i++) {
-            let mInfo = mArr[i]
-            if(i===0) {
-              mInfo.commodityUnit = basicUnit
-              basicPurchaseDecimal = mInfo.purchaseDecimal
-              basicCommodityDecimal = mInfo.commodityDecimal
-              basicWholesaleDecimal = mInfo.wholesaleDecimal
-              basicLowDecimal = mInfo.lowDecimal
-            } else {
-              //副单位进行换算
-              mInfo.commodityUnit = otherUnit
-              if(basicPurchaseDecimal) { mInfo.purchaseDecimal = (basicPurchaseDecimal*ratio).toFixed(2)}
-              if(basicCommodityDecimal) { mInfo.commodityDecimal = (basicCommodityDecimal*ratio).toFixed(2)}
-              if(basicWholesaleDecimal) { mInfo.wholesaleDecimal = (basicWholesaleDecimal*ratio).toFixed(2)}
-              if(basicLowDecimal) { mInfo.lowDecimal = (basicLowDecimal*ratio).toFixed(2)}
-              if(otherUnitTwo && i===2) {
-                mInfo.commodityUnit = otherUnitTwo
-                if(basicPurchaseDecimal) { mInfo.purchaseDecimal = (basicPurchaseDecimal*ratioTwo).toFixed(2)}
-                if(basicCommodityDecimal) { mInfo.commodityDecimal = (basicCommodityDecimal*ratioTwo).toFixed(2)}
-                if(basicWholesaleDecimal) { mInfo.wholesaleDecimal = (basicWholesaleDecimal*ratioTwo).toFixed(2)}
-                if(basicLowDecimal) { mInfo.lowDecimal = (basicLowDecimal*ratioTwo).toFixed(2)}
-              }
-              if(otherUnitThree && i===3) {
-                mInfo.commodityUnit = otherUnitThree
-                if(basicPurchaseDecimal) { mInfo.purchaseDecimal = (basicPurchaseDecimal*ratioThree).toFixed(2)}
-                if(basicCommodityDecimal) { mInfo.commodityDecimal = (basicCommodityDecimal*ratioThree).toFixed(2)}
-                if(basicWholesaleDecimal) { mInfo.wholesaleDecimal = (basicWholesaleDecimal*ratioThree).toFixed(2)}
-                if(basicLowDecimal) { mInfo.lowDecimal = (basicLowDecimal*ratioThree).toFixed(2)}
-              }
-            }
+          if (!values || !values.length) return
+          const base = values[0]
+          base.commodityUnit = basicUnit
+          const fields = ['purchaseDecimal', 'commodityDecimal', 'wholesaleDecimal', 'lowDecimal']
+          for (let i = 1; i < values.length; i++) {
+            const curRatio = (otherUnitTwo && i === 2) ? ratioTwo : ((otherUnitThree && i === 3) ? ratioThree : ratio)
+            values[i].commodityUnit = (otherUnitTwo && i === 2) ? otherUnitTwo : ((otherUnitThree && i === 3) ? otherUnitThree : otherUnit)
+            fields.forEach(f => {
+              if (base[f]) values[i][f] = (base[f] * curRatio).toFixed(2)
+            })
           }
-          this.meTable.dataSource = mArr
+          this.meTable.dataSource = values
         })
       },
-      unitOnChange (e) {
-        let isChecked = e.target.checked;
-        if(isChecked) {
-          this.unitStatus = true;
-          this.manyUnitStatus = false;
-          this.unitChecked = true;
-        } else {
-          this.unitStatus = false;
-          this.manyUnitStatus = true;
-          this.unitChecked = false;
-        }
+      unitOnChange(e) {
+        this.unitChecked = e.target.checked
       },
       addUnit() {
-        this.$refs.unitModalForm.add();
-        this.$refs.unitModalForm.title = "新增多单位";
-        this.$refs.unitModalForm.disableSubmit = false;
+        this.$refs.unitModalForm.add()
+        this.$refs.unitModalForm.title = '新增多单位'
+        this.$refs.unitModalForm.disableSubmit = false
       },
       unitModalFormOk() {
         this.loadUnitListData()
+      },
+      async loadLiveStockBreakdown(materialId) {
+        try {
+          const res = await bomHttp.get(`/api/erp-v2/materials/${materialId}/stock-breakdown`)
+          this.liveStockBreakdown = (res && res.data) || { total_stock: 0, by_depot: [], by_shelf: [], by_sku: [] }
+        } catch (e) {
+          this.liveStockBreakdown = { total_stock: 0, by_depot: [], by_shelf: [], by_sku: [] }
+        }
+      },
+      getSkuImgUrl(path) {
+        if (!path) return ''
+        return getFileAccessHttpUrl('systemConfig/static/' + String(path).split(',')[0])
+      },
+      beforeSkuImgUpload(file) {
+        if (!file || !file.type || file.type.indexOf('image') < 0) {
+          this.$message.warning('请上传图片文件')
+          return false
+        }
+        if (file.size > 10 * 1024 * 1024) {
+          this.$message.warning('SKU图片大小不能超过10M')
+          return false
+        }
+        return true
+      },
+      onSkuImgUploadChange(info, slotProps) {
+        if (info && info.file && info.file.status === 'done') {
+          const resp = info.file.response
+          if (resp && resp.code === 200 && resp.data) {
+            slotProps.handleChange(resp.data)
+            this.$message.success('SKU图片上传成功')
+          } else {
+            this.$message.warning((resp && resp.data) || 'SKU图片上传失败')
+          }
+        } else if (info && info.file && info.file.status === 'error') {
+          this.$message.error('SKU图片上传异常')
+        }
       }
     }
   }
@@ -1346,14 +1158,5 @@
   .input-table {
     width: 100%;
     max-width: 100%;
-  }
-  .tag-info {
-    font-size:14px;
-    height:32px;
-    line-height:32px;
-    width:100%;
-    padding: 0px 11px;
-    color: #bbb;
-    background-color: #ffffff;
   }
 </style>

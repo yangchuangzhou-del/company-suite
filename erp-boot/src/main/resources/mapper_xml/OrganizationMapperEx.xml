@@ -73,7 +73,7 @@
     </select>
     <update id="batchDeleteOrganizationByIds">
         update jsh_organization
-        set update_Time=#{updateTime},delete_flag='1'
+        set update_Time=#{updateTime},delete_flag='1', is_valid=1
         where id in (
         <foreach collection="ids" item="id" separator=",">
             #{id}

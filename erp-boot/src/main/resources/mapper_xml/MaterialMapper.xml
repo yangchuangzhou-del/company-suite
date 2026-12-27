@@ -27,6 +27,8 @@
     <result column="attribute" jdbcType="VARCHAR" property="attribute" />
     <result column="tenant_id" jdbcType="BIGINT" property="tenantId" />
     <result column="delete_flag" jdbcType="VARCHAR" property="deleteFlag" />
+    <result column="material_type" jdbcType="VARCHAR" property="materialType" />
+    <result column="default_supplier_id" jdbcType="BIGINT" property="defaultSupplierId" />
   </resultMap>
   <sql id="Example_Where_Clause">
     <where>
@@ -89,7 +91,7 @@
   <sql id="Base_Column_List">
     id, category_id, name, mfrs, model, standard, brand, mnemonic, color, unit, remark, 
     img_name, unit_id, expiry_num, weight, enabled, other_field1, other_field2, other_field3, 
-    enable_serial_number, enable_batch_number, position, attribute, tenant_id, delete_flag
+    enable_serial_number, enable_batch_number, position, attribute, tenant_id, delete_flag, material_type, default_supplier_id
   </sql>
   <select id="selectByExample" parameterType="com.jsh.erp.datasource.entities.MaterialExample" resultMap="BaseResultMap">
     select
@@ -492,6 +494,12 @@
       </if>
       <if test="deleteFlag != null">
         delete_flag = #{deleteFlag,jdbcType=VARCHAR},
+      </if>
+      <if test="materialType != null">
+        material_type = #{materialType,jdbcType=VARCHAR},
+      </if>
+      <if test="defaultSupplierId != null">
+        default_supplier_id = #{defaultSupplierId,jdbcType=BIGINT},
       </if>
     </set>
     where id = #{id,jdbcType=BIGINT}

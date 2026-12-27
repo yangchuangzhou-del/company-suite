@@ -42,15 +42,15 @@
               </a-select>
             </a-form-item>
           </a-col>
-          <a-col :lg="6" :md="12" :sm="24">
+          <a-col :lg="6" :md="12" :sm="24" v-show="false">
             <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据日期">
               <j-date v-decorator="['operTime', validatorRules.operTime]" :show-time="true"/>
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">
-            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="单据编号" data-step="2" data-title="单据编号"
-                         data-intro="单据编号自动生成、自动累加、开头是单据类型的首字母缩写，累加的规则是每次打开页面会自动占用一个新的编号">
-              <a-input placeholder="请输入单据编号" v-decorator.trim="[ 'number', validatorRules.number ]" />
+            <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="业务单号" data-step="2" data-title="业务单号"
+                         data-intro="业务单号自动生成、自动累加、开头是单据类型的首字母缩写，累加的规则是每次打开页面会自动占用一个新的编号">
+              <a-input placeholder="请输入业务单号" v-decorator.trim="[ 'number', validatorRules.number ]" />
             </a-form-item>
           </a-col>
           <a-col :lg="6" :md="12" :sm="24">
@@ -80,19 +80,6 @@
               @valueChange="onValueChange"
               @added="onAdded"
               @deleted="onDeleted">
-              <template #buttonAfter>
-                <a-row :gutter="24" style="float:left;" data-step="4" data-title="扫码录入" data-intro="此功能支持扫码枪扫描商品条码进行录入">
-                  <a-col v-if="scanStatus" :md="6" :sm="24">
-                    <a-button @click="scanEnter">扫码录入</a-button>
-                  </a-col>
-                  <a-col v-if="!scanStatus" :md="16" :sm="24" style="padding: 0 6px 0 12px">
-                    <a-input placeholder="请扫条码或序列号并回车" v-model="scanBarCode" @pressEnter="scanPressEnter" ref="scanBarCode"/>
-                  </a-col>
-                  <a-col v-if="!scanStatus" :md="6" :sm="24" style="padding: 0px 18px 0 0">
-                    <a-button @click="stopScan">收起扫码</a-button>
-                  </a-col>
-                </a-row>
-              </template>
               <template #depotBatchSet>
                 <a-icon type="down" @click="handleBatchSetDepot" />
               </template>
@@ -242,7 +229,7 @@
             { title: '仓库名称', key: 'depotId', width: '10%', type: FormTypes.select, placeholder: '请选择${title}', options: [],
               allowSearch:true, validateRules: [{ required: true, message: '${title}不能为空' }]
             },
-            { title: '条码', key: 'barCode', width: '16%', type: FormTypes.popupJsh, kind: 'material', multi: true,
+            { title: '条码', key: 'barCode', width: '16%', type: FormTypes.popupJsh, kind: 'material', materialType: 'PRODUCT', multi: true,
               validateRules: [{ required: true, message: '${title}不能为空' }]
             },
             { title: '名称', key: 'name', width: '12%', type: FormTypes.normal },
@@ -277,7 +264,7 @@
           },
           number:{
             rules: [
-              { required: true, message: '请输入单据编号!' }
+              { required: true, message: '请输入业务单号!' }
             ]
           },
           accountId:{

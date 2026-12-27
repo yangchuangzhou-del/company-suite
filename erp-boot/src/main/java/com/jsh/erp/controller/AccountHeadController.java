@@ -103,7 +103,8 @@ public class AccountHeadController extends BaseController {
         Map<String, Object> objectMap = new HashMap<>();
         String status = jsonObject.getString("status");
         String ids = jsonObject.getString("ids");
-        int res = accountHeadService.batchSetStatus(status, ids);
+        String auditRemark = jsonObject.getString("auditRemark");
+        int res = accountHeadService.batchSetStatus(status, ids, auditRemark);
         if(res > 0) {
             return returnJson(objectMap, ErpInfo.OK.name, ErpInfo.OK.code);
         } else {

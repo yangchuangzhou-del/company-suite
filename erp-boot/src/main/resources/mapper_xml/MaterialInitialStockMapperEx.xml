@@ -29,7 +29,7 @@
 
   <update id="batchDeleteByDepots">
       update jsh_material_initial_stock
-      set delete_flag='1'
+      set delete_flag='1', is_valid=1
       where 1=1
       and depot_id in (
       <foreach collection="ids" item="id" separator=",">

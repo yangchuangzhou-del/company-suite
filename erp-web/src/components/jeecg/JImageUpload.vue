@@ -14,7 +14,7 @@
     @change="handleChange"
     @preview="handlePreview">
     <img v-if="!isMultiple && picUrl" :src="getAvatarView()" style="height:104px;max-width:300px"/>
-    <div v-else >
+    <div v-else-if="!isMultiple || fileList.length < maxCount" >
       <a-icon :type="uploadLoading ? 'loading' : 'plus'" />
       <div class="ant-upload-text">{{ text }}</div>
     </div>
@@ -80,6 +80,11 @@
         type:Boolean,
         required:false,
         default: false
+      },
+      maxCount:{
+        type:Number,
+        required:false,
+        default: 10
       }
     },
     watch:{
@@ -137,9 +142,15 @@
           this.uploadGoOn=false
           return false;
         }
-        //验证文件大小
-        if(fileSize>this.sizeLimit/10) {
-          let parseSizeLimit = (this.sizeLimit/1024/1024/10).toFixed(2)
+        if(this.isMultiple && this.fileList.length >= this.maxCount){
+          this.$message.warning('抱歉，最多只能上传 ' + this.maxCount + ' 张图片');
+          this.uploadGoOn=false
+          return false;
+        }
+        //验证文件大小（单张上限为服务端 max-file-size，默认 10M）
+        const limitBytes = this.sizeLimit > 0 ? this.sizeLimit : (10 * 1024 * 1024);
+        if(fileSize > limitBytes) {
+          let parseSizeLimit = (limitBytes/1024/1024).toFixed(0)
           this.$message.warning('抱歉，图片大小不能超过' + parseSizeLimit + 'M');
           this.uploadGoOn=false
           return false;

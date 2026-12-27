@@ -23,6 +23,7 @@ export const BillListMixin = {
       dateFormat: 'YYYY-MM-DD',
       billExcelUrl: '',
       defaultDepotId: '',
+      depotList: [],
       supList: [],
       cusList: [],
       retailList: [],
@@ -432,19 +433,51 @@ export const BillListMixin = {
     }
   },
   created() {
+    this.syncRouteQueryToParams()
     this.initColumnsSetting()
     this.isShowExcel = Vue.ls.get('isShowExcel');
   },
+  activated() {
+    if (this.syncRouteQueryToParams()) {
+      this.loadData(1)
+    }
+  },
   methods: {
+    syncRouteQueryToParams() {
+      const q = this.$route && this.$route.query
+      if (!q) return false
+      let changed = false
+      if (q.number !== undefined && q.number !== null && String(q.number).trim() !== '') {
+        this.queryParam.number = String(q.number).trim()
+        changed = true
+      }
+      if (q.linkApply !== undefined && q.linkApply !== null && String(q.linkApply).trim() !== '') {
+        this.queryParam.linkApply = String(q.linkApply).trim()
+        changed = true
+      }
+      if (q.linkNumber !== undefined && q.linkNumber !== null && String(q.linkNumber).trim() !== '') {
+        this.queryParam.linkNumber = String(q.linkNumber).trim()
+        changed = true
+      }
+      return changed
+    },
     loadData(arg) {
+      // 确保首次及路由跳转触发查询前，先同步 URL query 中的单号参数
+      const curFullPath = this.$route ? this.$route.fullPath : ''
+      if (curFullPath && this._lastRouteQueryPath !== curFullPath) {
+        this._lastRouteQueryPath = curFullPath
+        this.syncRouteQueryToParams()
+      }
       // 重置展开状态
       this.expandedRowKeys = []
       if (arg === 1) {
         this.ipagination.current = 1
       }
+      const reqSeq = (this._loadSeq = (this._loadSeq || 0) + 1)
       let params = this.getQueryParams() //查询条件
       this.loading = true
       getAction(this.url.list, params).then((res) => {
+        if (reqSeq !== this._loadSeq) return
         if (res.code===200) {
           this.dataSource = res.data.rows
           this.ipagination.total = res.data.total
@@ -482,29 +515,50 @@ export const BillListMixin = {
       let columnIndex = record.subType === '组装单' || record.subType === '拆卸单'?2:1
       this.$refs.modalForm.materialTable.columns[columnIndex].type = FormTypes.popupJsh
     },
+    _v2OrderKindByPrefixOrSub(val) {
+      const s = String(val || '')
+      if (s === '请购单' || s.indexOf('QGD') === 0) return 'purchase-apply'
+      if (s === '采购订单' || s.indexOf('CGDD') === 0) return 'purchase-order'
+      if (s === '销售订单' || s.indexOf('XSDD') === 0) return 'sale-order'
+      return null
+    },
     myHandleEdit(record) {
-      if(record.status === '0') {
+      if(record.status === '0' || record.status === '4') {
         this.$refs.modalForm.action = "edit";
         if(this.btnEnableList.indexOf(2)===-1) {
           this.$refs.modalForm.isCanCheck = false
         }
-        //查询单条单据信息
-        findBillDetailByNumber({ number: record.number }).then((res) => {
+        const v2k = this._v2OrderKindByPrefixOrSub(record.subType) || this._v2OrderKindByPrefixOrSub(record.number)
+        const reqP = v2k
+          ? getAction('/api/erp-v2/orders/by-number', { number: record.number })
+          : findBillDetailByNumber({ number: record.number })
+        reqP.then((res) => {
           if (res && res.code === 200) {
             let item = res.data
             this.handleEdit(item)
           }
         })
       } else {
-        this.$message.warning("抱歉，只有未审核的单据才能编辑，请先进行反审核！")
+        this.$message.warning("抱歉，只有未审核或审核不通过的单据才能编辑！")
       }
     },
     myHandleDelete(record) {
-      if(record.status === '0') {
+      if(record.status === '0' || record.status === '4') {
         this.handleDelete(record.id)
       } else {
-        this.$message.warning("抱歉，只有未审核的单据才能删除，请先进行反审核！")
+        this.$message.warning("抱歉，只有未审核或审核不通过的单据才能失效！")
       }
+    },
+    myHandleRowAudit(record) {
+      if (!record || !record.id || !this.url.batchSetStatusUrl) return
+      this.$auditDecision({
+        title: `单据审核 — ${record.number || ''}`,
+        onConfirm: ({ status, auditRemark }) => postAction(this.url.batchSetStatusUrl, { status, ids: String(record.id), auditRemark }),
+        onSuccess: ({ status }) => {
+          this.$message.success(status === '4' ? '已标记为审核不通过' : '审核通过成功')
+          this.loadData()
+        }
+      })
     },
     myHandleDetail(record, type, prefixNo) {
       if(this.btnEnableList.indexOf(7)===-1) {
@@ -857,7 +911,7 @@ export const BillListMixin = {
         this.$message.warning('只能选择一条记录！')
       } else {
         let info = this.selectionRows[0]
-        if(info.status === '1' || info.status === '3') {
+        if(info.status === '1' && Number(info.execStatus || 0) !== 2) {
           let linkType = 'basic'
           if(type === '转采购订单-以销定购') {
             linkType = 'purchase'
@@ -869,7 +923,9 @@ export const BillListMixin = {
             mpList : '',
             linkType: linkType
           }
-          getAction('/depotItem/getDetailList', param).then((res) => {
+          const v2k = this._v2OrderKindByPrefixOrSub(info.subType) || this._v2OrderKindByPrefixOrSub(info.number)
+          const itemUrl = v2k ? `/api/erp-v2/orders/${v2k}/items` : '/depotItem/getDetailList'
+          getAction(itemUrl, param).then((res) => {
             if (res.code === 200) {
               let deposit = info.changeAmount - info.finishDeposit
               let transferParam = {
@@ -954,7 +1010,8 @@ export const BillListMixin = {
           linkType: showType,
           isReadOnly: '0'
         }
-        let url = '/depotItem/getDetailList'
+        const v2k = this._v2OrderKindByPrefixOrSub(record.subType) || this._v2OrderKindByPrefixOrSub(record.number)
+        let url = v2k ? `/api/erp-v2/orders/${v2k}/items` : '/depotItem/getDetailList'
         this.requestSubTableData(record, url, params)
       } else {
         this.expandedRowKeys = this.expandedRowKeys.filter(key => key !== record.id)

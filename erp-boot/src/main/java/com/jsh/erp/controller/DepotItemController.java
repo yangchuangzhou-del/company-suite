@@ -285,7 +285,7 @@ public class DepotItemController {
                     }
                 }
                 BigDecimal finishNumber = BigDecimal.ZERO;
-                if(BusinessConstants.BILLS_STATUS_SKIPING.equals(depotHead.getStatus())) {
+                if(BusinessConstants.EXEC_STATUS_PARTIAL.equals(depotHead.getExecStatus())) {
                     //只统计部分完成的场景
                     finishNumber = depotItemService.getFinishNumber(diEx.getMaterialExtendId(), diEx.getId(), depotHead.getNumber(), linkType, depotHead.getSubType());
                     if (unitInfo!=null) {
@@ -294,6 +294,7 @@ public class DepotItemController {
                 }
                 JSONObject item = new JSONObject();
                 item.put("id", diEx.getId());
+                item.put("materialId", diEx.getMaterialId());
                 item.put("materialExtendId", diEx.getMaterialExtendId() == null ? "" : diEx.getMaterialExtendId());
                 item.put("barCode", diEx.getBarCode());
                 item.put("name", diEx.getMName());
@@ -301,6 +302,7 @@ public class DepotItemController {
                 item.put("model", diEx.getMModel());
                 item.put("color", diEx.getMColor());
                 item.put("brand", diEx.getBrand());
+                item.put("defaultSupplierName", diEx.getDefaultSupplierName());
                 item.put("mfrs", diEx.getMMfrs());
                 item.put("otherField1", diEx.getMOtherField1());
                 item.put("otherField2", diEx.getMOtherField2());

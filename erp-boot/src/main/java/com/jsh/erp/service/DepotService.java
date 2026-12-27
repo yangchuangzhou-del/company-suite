@@ -105,6 +105,9 @@ public class DepotService {
         int result=0;
         try{
             depot.setType(0);
+            if (StringUtil.isEmpty(depot.getDepotType())) {
+                depot.setDepotType("GENERAL");
+            }
             List<Depot> depotList = getDepot();
             if(depotList.size() == 0) {
                 depot.setIsDefault(true);
@@ -336,6 +339,7 @@ public class DepotService {
                                     item.put("id", depot.getId());
                                     item.put("depotName", depot.getName());
                                     item.put("isDefault", depot.getIsDefault());
+                                    item.put("depotType", StringUtil.isNotEmpty(depot.getDepotType()) ? depot.getDepotType() : "GENERAL");
                                     arr.add(item);
                                 }
                             }
@@ -348,6 +352,7 @@ public class DepotService {
                     item.put("id", depot.getId());
                     item.put("depotName", depot.getName());
                     item.put("isDefault", depot.getIsDefault());
+                    item.put("depotType", StringUtil.isNotEmpty(depot.getDepotType()) ? depot.getDepotType() : "GENERAL");
                     arr.add(item);
                 }
             }

@@ -32,6 +32,8 @@ public class AccountHead {
 
     private String status;
 
+    private String auditRemark;
+
     private String source;
 
     private Long tenantId;
@@ -168,6 +170,14 @@ public class AccountHead {
 
     public String getDeleteFlag() {
         return deleteFlag;
+    }
+
+    public String getAuditRemark() {
+        return auditRemark;
+    }
+
+    public void setAuditRemark(String auditRemark) {
+        this.auditRemark = auditRemark == null ? null : auditRemark.trim();
     }
 
     public void setDeleteFlag(String deleteFlag) {

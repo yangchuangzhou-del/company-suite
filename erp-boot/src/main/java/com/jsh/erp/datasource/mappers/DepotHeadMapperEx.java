@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Description
@@ -22,6 +23,7 @@ public interface DepotHeadMapperEx {
             @Param("hasDebt") String hasDebt,
             @Param("hasLastDebt") String hasLastDebt,
             @Param("statusArray") String[] statusArray,
+            @Param("execStatusArray") String[] execStatusArray,
             @Param("purchaseStatusArray") String[] purchaseStatusArray,
             @Param("number") String number,
             @Param("linkApply") String linkApply,
@@ -36,12 +38,18 @@ public interface DepotHeadMapperEx {
             @Param("depotArray") String[] depotArray,
             @Param("accountId") Long accountId,
             @Param("salesMan") String salesMan,
-            @Param("remark") String remark);
+            @Param("remark") String remark,
+            @Param("isValid") String isValid,
+            @Param("dateField") String dateField,
+            @Param("trackingNo") String trackingNo);
 
     List<MaterialsListVo> findMaterialsListMapByHeaderIdList(
             @Param("idList") List<Long> idList);
 
     List<MaterialCountVo> getMaterialCountListByHeaderIdList(
+            @Param("idList") List<Long> idList);
+
+    List<Map<String, Object>> findDepotInfoListByHeaderIdList(
             @Param("idList") List<Long> idList);
 
     List<DepotHeadVo4InDetail> findInOutDetail(
@@ -304,4 +312,21 @@ public interface DepotHeadMapperEx {
 
     BigDecimal getAllDepositByLinkNumber(
             @Param("linkNumber") String linkNumber);
+
+    int syncV2PurchaseOrderItemsOnStockIn(@Param("poNo") String poNo);
+
+    int syncV2PurchaseOrderExecOnStockIn(@Param("poNo") String poNo);
+
+    int syncV2SaleOrderItemsOnStockOut(@Param("soNo") String soNo);
+
+    int syncV2SaleOrderExecOnStockOut(@Param("soNo") String soNo);
+
+    Map<String, Object> findV2SaleOrderForLock(@Param("soNo") String soNo);
+
+    List<Map<String, Object>> findV2SaleOrderItemsForCheck(@Param("soNo") String soNo);
+
+    BigDecimal getShippedQtyForV2SaleOrderItem(
+            @Param("soNo") String soNo,
+            @Param("materialId") Long materialId,
+            @Param("excludeHeaderId") Long excludeHeaderId);
 }

@@ -53,6 +53,7 @@ public class UserService {
     @Resource
     private FunctionService functionService;
     @Resource
+    @org.springframework.context.annotation.Lazy
     private PlatformConfigService platformConfigService;
     @Resource
     private RedisService redisService;

@@ -31,6 +31,9 @@ HOST_BACKEND_MODULES = [
     "plugin_manager",
     "erp_bridge",
     "erp_bom",
+    "erp_v2_domain",
+    "erp_v2_orders",
+    "erp_v2_finance",
     "backup_mgr",
     "main",
 ]

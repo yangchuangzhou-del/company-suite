@@ -6,7 +6,7 @@
     </resultMap>
 
     <select id="getDetailList" parameterType="com.jsh.erp.datasource.entities.MaterialExtendExample" resultMap="ResultMapList">
-        select distinct d.id,d.bar_code,d.commodity_unit,d.sku,d.commodity_decimal,d.purchase_decimal,d.wholesale_decimal,
+        select distinct d.id,d.bar_code,d.commodity_unit,d.sku,d.sku_img,d.commodity_decimal,d.purchase_decimal,d.wholesale_decimal,
                         d.low_decimal,d.default_flag
         from jsh_material_extend d
         where d.material_id = #{materialId}
@@ -45,7 +45,7 @@
 
     <update id="batchDeleteMaterialExtendByIds">
         update jsh_material_extend
-        set delete_Flag='1'
+        set delete_Flag='1', is_valid=1
         where 1=1
         and ifnull(delete_Flag,'0') !='1'
         and id in (
@@ -57,7 +57,7 @@
 
     <update id="batchDeleteMaterialExtendByMIds">
         update jsh_material_extend
-        set delete_Flag='1'
+        set delete_Flag='1', is_valid=1
         where 1=1
         and ifnull(delete_Flag,'0') !='1'
         and material_id in (

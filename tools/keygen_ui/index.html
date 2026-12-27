@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>景芯智ERP · 商业授权发卡控制台</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">KEY</div>
+        <div>
+          <h1>景芯智ERP · 商业授权发卡控制台</h1>
+          <p class="subtitle">Ed25519 非对称离线签名 · 仅限作者本机（127.0.0.1）使用</p>
+        </div>
+      </div>
+      <div class="status-group">
+        <span id="keyStatusBadge" class="pill pill-neutral">正在检测密钥...</span>
+        <span id="keyFingerprintBadge" class="pill pill-mono">指纹: -</span>
+      </div>
+    </header>
+
+    <section class="stats-bar">
+      <div class="stat-card">
+        <div class="stat-label">累计有效发卡</div>
+        <div id="statTotal" class="stat-value">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">已授权机器数</div>
+        <div id="statMachines" class="stat-value">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">永久买断授权</div>
+        <div id="statLifetime" class="stat-value">0</div>
+      </div>
+      <div class="stat-card stat-card-warn">
+        <div class="stat-label">安全隔离提示</div>
+        <div class="stat-desc">私钥仅保存在本机 keys/，永不打包进入客户端 dist/</div>
+      </div>
+    </section>
+
+    <main class="main-grid">
+      <!-- 左侧：生成激活码表单 -->
+      <section class="card">
+        <div class="card-header">
+          <h2>生成商业激活码</h2>
+          <span class="tag-local">离线签发</span>
+        </div>
+
+        <form id="issueForm" autocomplete="off">
+          <div class="form-group">
+            <label for="machineInput">客户硬件机器码 <span class="req">*</span></label>
+            <div class="input-row">
+              <input
+                id="machineInput"
+                name="machine_id"
+                type="text"
+                placeholder="例如：AE-2EB6-5C49-5CA1-CA8D"
+                maxlength="64"
+                required
+              />
+              <button type="button" id="btnWildcard" class="btn btn-ghost" title="仅限内部测试使用，不绑定机器">
+                填通用码 *
+              </button>
+            </div>
+            <div class="helper-row">
+              <span class="hint">客户在客户端左下角“授权状态”弹窗中点击“复制机器码”获取。</span>
+              <label class="checkbox-inline">
+                <input id="customMachineCheck" type="checkbox" />
+                <span>允许自定义格式</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>选择套餐版本 <span class="req">*</span></label>
+            <div id="planCards" class="plan-grid"></div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="customerInput">客户名称 / 公司备注</label>
+              <input
+                id="customerInput"
+                name="customer"
+                type="text"
+                placeholder="例如：深圳XX科技有限公司"
+                maxlength="100"
+              />
+            </div>
+
+            <div class="form-group">
+              <label for="daysInput">有效天数（0 = 永久买断）<span class="req">*</span></label>
+              <input id="daysInput" name="days" type="number" min="0" max="36500" value="365" required />
+              <div id="daysQuickRow" class="chip-row">
+                <button type="button" class="chip" data-days="30">30天</button>
+                <button type="button" class="chip" data-days="90">90天</button>
+                <button type="button" class="chip" data-days="180">180天</button>
+                <button type="button" class="chip active" data-days="365">1年(365天)</button>
+                <button type="button" class="chip chip-gold" data-days="0">永久买断</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row-3">
+            <div class="form-group">
+              <label for="shopsInput">店铺上限</label>
+              <input id="shopsInput" name="max_shops" type="number" min="1" max="9999" value="10" required />
+            </div>
+            <div class="form-group">
+              <label for="usersInput">员工账号上限</label>
+              <input id="usersInput" name="max_users" type="number" min="1" max="9999" value="5" required />
+            </div>
+            <div class="form-group">
+              <label>局域网多端协同</label>
+              <label class="toggle-box">
+                <input id="lanCheck" type="checkbox" />
+                <span id="lanLabel">已关闭</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="remarkInput">内部发卡备注（仅存入本地台账，不写入激活码）</label>
+            <input
+              id="remarkInput"
+              name="remark"
+              type="text"
+              placeholder="例如：微信转账 1980 元 / 续费订单号"
+              maxlength="300"
+            />
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="btnGenerate" class="btn btn-primary btn-lg">
+              立即签发激活码
+            </button>
+            <button type="button" id="btnReset" class="btn btn-ghost">重置表单</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 右侧：生成结果 + 在线验签工具 -->
+      <div class="right-col">
+        <section class="card result-card">
+          <div class="card-header">
+            <h2>签发结果</h2>
+            <span id="resultStatusTag" class="pill pill-neutral">等待签发</span>
+          </div>
+
+          <div id="resultEmpty" class="empty-box">
+            填写左侧客户机器码与套餐信息，点击「立即签发激活码」后，此处将显示可复制的激活码与 .lic 文件下载入口。
+          </div>
+
+          <div id="resultBody" class="hidden">
+            <div class="meta-grid">
+              <div><span class="meta-k">客户名称</span><strong id="resCustomer">-</strong></div>
+              <div><span class="meta-k">绑定机器码</span><strong id="resMachine" class="mono">-</strong></div>
+              <div><span class="meta-k">套餐配额</span><strong id="resPlan">-</strong></div>
+              <div><span class="meta-k">到期时间</span><strong id="resExpire">-</strong></div>
+            </div>
+
+            <label class="token-label" for="tokenOutput">完整正版激活码（请整串发给客户）</label>
+            <textarea id="tokenOutput" class="token-box mono" rows="4" readonly></textarea>
+
+            <div class="result-actions">
+              <button type="button" id="btnCopyToken" class="btn btn-primary">复制激活码</button>
+              <button type="button" id="btnCopyMessage" class="btn btn-secondary">复制客户交付话术</button>
+              <button type="button" id="btnDownloadLic" class="btn btn-outline">下载 .lic 授权文件</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>激活码验签与解析（售后排查）</h2>
+          </div>
+          <div class="form-group">
+            <textarea
+              id="verifyInput"
+              class="token-box mono"
+              rows="3"
+              placeholder="粘贴任意 AE1.xxx.yyy 激活码，使用本机公钥校验真伪并解析到期时间、机器码与套餐配额"
+            ></textarea>
+          </div>
+          <div class="verify-actions">
+            <button type="button" id="btnVerify" class="btn btn-secondary">立即验签解析</button>
+            <button type="button" id="btnVerifyClear" class="btn btn-ghost">清空</button>
+          </div>
+          <div id="verifyResult" class="verify-result hidden"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- 底部：本地发卡台账 -->
+    <section class="card history-card">
+      <div class="card-header history-header">
+        <h2>本地发卡台账</h2>
+        <div class="filter-bar">
+          <input id="searchInput" type="search" placeholder="搜索客户名 / 机器码 / 备注..." />
+          <select id="planFilter">
+            <option value="">全部套餐</option>
+            <option value="TRIAL">TRIAL · 试用版</option>
+            <option value="STANDARD">STANDARD · 标准版</option>
+            <option value="PRO">PRO · 专业版</option>
+            <option value="ENTERPRISE">ENTERPRISE · 企业版</option>
+          </select>
+          <button type="button" id="btnRefreshHistory" class="btn btn-ghost">刷新</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>签发时间</th>
+              <th>客户名称</th>
+              <th>绑定机器码</th>
+              <th>套餐 / 配额</th>
+              <th>有效期 / 到期时间</th>
+              <th>备注</th>
+              <th class="col-actions">操作</th>
+            </tr>
+          </thead>
+          <tbody id="historyTbody">
+            <tr>
+              <td colspan="7" class="table-empty">正在加载发卡台账...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- 确认作废弹窗（替代原生 confirm） -->
+  <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3>确认作废此台账记录？</h3>
+      <p id="confirmModalDesc">此操作会将该记录在本地发卡台账中标记为“已作废”（逻辑归档），不影响已发出的离线签名文本。</p>
+      <div class="modal-actions">
+        <button type="button" id="btnConfirmCancel" class="btn btn-ghost">取消</button>
+        <button type="button" id="btnConfirmOk" class="btn btn-danger">确认作废</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

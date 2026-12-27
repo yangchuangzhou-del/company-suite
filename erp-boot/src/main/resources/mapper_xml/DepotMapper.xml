@@ -15,6 +15,8 @@
     <result column="tenant_id" jdbcType="BIGINT" property="tenantId" />
     <result column="delete_Flag" jdbcType="VARCHAR" property="deleteFlag" />
     <result column="is_default" jdbcType="BIT" property="isDefault" />
+    <result column="depot_type" jdbcType="VARCHAR" property="depotType" />
+    <result column="depot_code" jdbcType="VARCHAR" property="depotCode" />
   </resultMap>
   <sql id="Example_Where_Clause">
     <where>
@@ -76,7 +78,7 @@
   </sql>
   <sql id="Base_Column_List">
     id, name, address, warehousing, truckage, type, sort, remark, principal, enabled, 
-    tenant_id, delete_Flag, is_default
+    tenant_id, delete_Flag, is_default, depot_type, depot_code
   </sql>
   <select id="selectByExample" parameterType="com.jsh.erp.datasource.entities.DepotExample" resultMap="BaseResultMap">
     select
@@ -162,6 +164,12 @@
       <if test="isDefault != null">
         is_default,
       </if>
+      <if test="depotType != null">
+        depot_type,
+      </if>
+      <if test="depotCode != null">
+        depot_code,
+      </if>
     </trim>
     <trim prefix="values (" suffix=")" suffixOverrides=",">
       <if test="id != null">
@@ -202,6 +210,12 @@
       </if>
       <if test="isDefault != null">
         #{isDefault,jdbcType=BIT},
+      </if>
+      <if test="depotType != null">
+        #{depotType,jdbcType=VARCHAR},
+      </if>
+      <if test="depotCode != null">
+        #{depotCode,jdbcType=VARCHAR},
       </if>
     </trim>
   </insert>
@@ -315,6 +329,12 @@
       </if>
       <if test="isDefault != null">
         is_default = #{isDefault,jdbcType=BIT},
+      </if>
+      <if test="depotType != null">
+        depot_type = #{depotType,jdbcType=VARCHAR},
+      </if>
+      <if test="depotCode != null">
+        depot_code = #{depotCode,jdbcType=VARCHAR},
       </if>
     </set>
     where id = #{id,jdbcType=BIGINT}

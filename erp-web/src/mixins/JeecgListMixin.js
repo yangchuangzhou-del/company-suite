@@ -72,7 +72,7 @@ export const JeecgListMixin = {
   },
   created() {
     if(this.isDesktop()) {
-      this.cardStyle = 'height:' + (document.documentElement.clientHeight-100) + 'px'
+      this.cardStyle = 'min-height:' + (document.documentElement.clientHeight-100) + 'px'
     }
     if(!this.disableMixinCreated){
       //console.log(' -- mixin created -- ')
@@ -84,7 +84,17 @@ export const JeecgListMixin = {
     }
   },
   mounted () {
+    this.pinActionColumnRight()
     this.initScroll()
+    this._onWindowResizeScroll = () => {
+      if (this.initScroll) this.initScroll()
+    }
+    window.addEventListener('resize', this._onWindowResizeScroll)
+  },
+  beforeDestroy () {
+    if (this._onWindowResizeScroll) {
+      window.removeEventListener('resize', this._onWindowResizeScroll)
+    }
   },
   deactivated () {
     this._hasDeactivated = true
@@ -115,6 +125,9 @@ export const JeecgListMixin = {
           this.dataSource = res.data.rows
           this.ipagination.total = res.data.total
           this.tableAddTotalRow(this.columns, this.dataSource)
+          this.$nextTick(() => {
+            if (this.initScroll) this.initScroll()
+          })
         } else if(res.code===510){
           this.$message.warning(res.data)
         } else {
@@ -193,6 +206,20 @@ export const JeecgListMixin = {
           ids += this.selectedRowKeys[a] + ",";
         }
         var that = this;
+        if (String(status) === '1' && this.$auditDecision) {
+          this.$auditDecision({
+            title: `批量审核（共 ${this.selectedRowKeys.length} 条）`,
+            onConfirm: ({ status: decisionStatus, auditRemark }) => {
+              return postAction(that.url.batchSetStatusUrl, { status: decisionStatus, ids: ids, auditRemark: auditRemark })
+            },
+            onSuccess: ({ status: decisionStatus }) => {
+              that.$message.success(decisionStatus === '4' ? '已标记为审核不通过' : '审核通过成功')
+              that.onClearSelected()
+              that.loadData()
+            }
+          })
+          return
+        }
         this.$confirm({
           title: "确认操作",
           content: "是否操作选中数据?",
@@ -285,6 +312,9 @@ export const JeecgListMixin = {
     },
     handleToggleSearch(){
       this.toggleSearchStatus = !this.toggleSearchStatus;
+      this.$nextTick(() => {
+        if (this.initScroll) this.initScroll()
+      })
     },
     // 给popup查询使用(查询区域不支持回填多个字段，限制只返回一个字段)
     getPopupField(fields){
@@ -313,14 +343,28 @@ export const JeecgListMixin = {
       this.columns = this.defColumns.filter(item => {
         return this.settingDataIndex.includes(item.dataIndex)
       })
+      this.pinActionColumnRight()
     },
     //列设置更改事件
     onColChange (checkedValues) {
       this.columns = this.defColumns.filter(item => {
         return checkedValues.includes(item.dataIndex)
       })
+      this.pinActionColumnRight()
       let columnsStr = checkedValues.join()
       Vue.ls.set(this.pageName, columnsStr)
+    },
+    //统一将所有表格的「操作」列移至最右侧并固定
+    pinActionColumnRight() {
+      if (!Array.isArray(this.columns) || this.columns.length === 0) return
+      const idx = this.columns.findIndex(c => c && (c.dataIndex === 'action' || c.key === 'action' || c.title === '操作'))
+      if (idx === -1) return
+      const actionCol = this.columns[idx]
+      if (actionCol.fixed !== 'right' || idx !== this.columns.length - 1) {
+        const newCols = this.columns.filter((_, i) => i !== idx)
+        newCols.push(Object.assign({}, actionCol, { fixed: 'right' }))
+        this.columns = newCols
+      }
     },
     //恢复默认
     handleRestDefault() {
@@ -449,27 +493,51 @@ export const JeecgListMixin = {
         }
       }
     },
-    /* 初始化表格横向或纵向滚动 */
+    /* 初始化表格横向或纵向滚动（100%占满可视区域高度，底部分页固定在屏幕底部） */
     initScroll() {
       if (this.isMobile()) {
-        this.scroll.x = 900
-        this.scroll.y = ''
+        this.scroll = { x: 900 }
       } else {
-        let basicWidth = 150
-        let basicLength = 274
-        let searchWrapperDomLen=0, operatorDomLen=0
-        //搜索区域
-        let searchWrapperDom = document.getElementsByClassName('table-page-search-wrapper')
-        //操作按钮区域
-        let operatorDom = document.getElementsByClassName('table-operator')
-        if(searchWrapperDom && searchWrapperDom[0]) {
-          searchWrapperDomLen = searchWrapperDom[0].offsetHeight
+        const applyHeight = () => {
+          const clientHeight = window.innerHeight || document.documentElement.clientHeight || 768
+          let scrollY = clientHeight - 280
+          const tableEl = this.$refs && this.$refs.table && this.$refs.table.$el
+          if (tableEl && tableEl.offsetParent !== null) {
+            const tableRect = tableEl.getBoundingClientRect()
+            if (tableRect && tableRect.top > 40 && tableRect.top < clientHeight - 220) {
+              // 顶部表头约 47px + 底部分页栏与底部留白约 76px = 123px
+              scrollY = clientHeight - tableRect.top - 123
+            }
+          }
+          scrollY = Math.max(Math.floor(scrollY), 300)
+          // Ant Design Vue 1.x 中同时设置 scroll.x='max-content' 与 scroll.y 会导致表头与表体列宽错位；
+          // 必须计算为精确像素数值，保证 header/body <colgroup> 严格对齐
+          let sumColWidth = 60
+          if (Array.isArray(this.columns) && this.columns.length > 0) {
+            sumColWidth = this.columns.reduce((acc, col) => {
+              const w = Number(col && col.width)
+              return acc + (Number.isFinite(w) && w > 0 ? w : 120)
+            }, 60)
+          }
+          const viewWidth = (window.innerWidth || document.documentElement.clientWidth || 1280) - 230
+          const scrollX = Math.max(Math.ceil(sumColWidth), Math.max(viewWidth, 900))
+          this.scroll = {
+            x: scrollX,
+            y: scrollY
+          }
+          this.$nextTick(() => {
+            if (tableEl) {
+              const bodies = tableEl.querySelectorAll('.ant-table-body, .ant-table-body-inner')
+              bodies.forEach(el => {
+                el.style.minHeight = scrollY + 'px'
+              })
+            }
+          })
         }
-        if(operatorDom && operatorDom[0]) {
-          operatorDomLen = operatorDom[0].offsetHeight+10
-        }
-        this.scroll.x = document.documentElement.clientWidth-basicWidth-64
-        this.scroll.y = document.documentElement.clientHeight-searchWrapperDomLen-operatorDomLen-basicLength
+        this.$nextTick(() => {
+          applyHeight()
+          setTimeout(applyHeight, 100)
+        })
       }
     },
     //拖拽组件

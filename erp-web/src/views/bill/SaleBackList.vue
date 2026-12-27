@@ -9,8 +9,8 @@
           <a-form layout="inline" @keyup.enter.native="searchQuery">
             <a-row :gutter="24">
               <a-col :md="6" :sm="24">
-                <a-form-item label="单据编号" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                  <a-input placeholder="请输入单据编号" v-model="queryParam.number"></a-input>
+                <a-form-item label="退货单号" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                  <a-input placeholder="请输入退货单号" v-model="queryParam.number"></a-input>
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
@@ -19,7 +19,7 @@
                 </a-form-item>
               </a-col>
               <a-col :md="6" :sm="24">
-                <a-form-item label="单据日期" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                <a-form-item label="创建时间" :labelCol="labelCol" :wrapperCol="wrapperCol">
                   <a-range-picker
                     style="width:100%"
                     v-model="queryParam.createTimeRange"
@@ -51,6 +51,7 @@
                         <a-divider style="margin: 4px 0;" />
                         <div class="dropdown-btn" @mousedown="e => e.preventDefault()" @click="initCustomer(0)"><a-icon type="reload" /> 刷新列表</div>
                       </div>
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in cusList" :key="index" :value="item.id">
                         {{ item.supplier }}
                       </a-select-option>
@@ -60,6 +61,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="仓库名称" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择仓库" showSearch allow-clear optionFilterProp="children" v-model="queryParam.depotId">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(depot,index) in depotList" :key="index" :value="depot.id">
                         {{ depot.depotName }}
                       </a-select-option>
@@ -69,6 +71,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="操作员" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择操作员" showSearch allow-clear optionFilterProp="children" v-model="queryParam.creator">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in userList" :key="index" :value="item.id">
                         {{ item.userName }}
                       </a-select-option>
@@ -76,13 +79,14 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="关联单据" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-input placeholder="请输入关联单据" v-model="queryParam.linkNumber"></a-input>
+                  <a-form-item label="关联出库单" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-input placeholder="请输入关联出库单号" v-model="queryParam.linkNumber"></a-input>
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
                   <a-form-item label="结算账户" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择结算账户" showSearch allow-clear optionFilterProp="children" v-model="queryParam.accountId">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in accountList" :key="index" :value="item.id">
                         {{ item.name }}
                       </a-select-option>
@@ -90,11 +94,13 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="单据状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-select placeholder="请选择单据状态" allow-clear v-model="queryParam.status">
+                  <a-form-item label="审核状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-select placeholder="请选择审核状态" allow-clear v-model="queryParam.status">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option value="0">未审核</a-select-option>
                       <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
                       <a-select-option value="1">已审核</a-select-option>
+                      <a-select-option value="4">审核不通过</a-select-option>
                       <a-select-option value="3">部分入库</a-select-option>
                       <a-select-option value="2">完成入库</a-select-option>
                     </a-select>
@@ -103,6 +109,7 @@
                 <a-col :md="6" :sm="24">
                   <a-form-item label="销售人员" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-select placeholder="请选择销售人员" showSearch allow-clear optionFilterProp="children" v-model="queryParam.salesMan">
+                      <a-select-option value="">全部</a-select-option>
                       <a-select-option v-for="(item,index) in salesManList" :key="index" :value="item.value">
                         {{ item.text }}
                       </a-select-option>
@@ -110,8 +117,8 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="单据备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-input placeholder="请输入单据备注" v-model="queryParam.remark"></a-input>
+                  <a-form-item label="备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
+                    <a-input placeholder="请输入备注" v-model="queryParam.remark"></a-input>
                   </a-form-item>
                 </a-col>
               </a-row>
@@ -121,12 +128,6 @@
         <!-- 操作按钮区域 -->
         <div class="table-operator"  style="margin-top: 5px">
           <a-button v-if="btnEnableList.indexOf(1)>-1" @click="myHandleAdd" type="primary" icon="plus">新增</a-button>
-          <a-button v-if="btnEnableList.indexOf(1)>-1" icon="delete" @click="batchDel">删除</a-button>
-          <a-button v-if="checkFlag && btnEnableList.indexOf(2)>-1" icon="check" @click="batchSetStatus(1)">审核</a-button>
-          <a-button v-if="checkFlag && btnEnableList.indexOf(7)>-1" icon="stop" @click="batchSetStatus(0)">反审核</a-button>
-          <a-tooltip title="可将状态是部分入库的单据强制完成">
-            <a-button v-if="inOutManageFlag && btnEnableList.indexOf(1)>-1" icon="issues-close" @click="batchForceClose">强制结单</a-button>
-          </a-tooltip>
           <a-button v-if="isShowExcel && btnEnableList.indexOf(3)>-1" icon="download" @click="handleExport">导出</a-button>
           <a-popover trigger="click" placement="right">
             <template slot="content">
@@ -168,39 +169,51 @@
             :pagination="ipagination"
             :scroll="scroll"
             :loading="loading"
-            :rowSelection="{selectedRowKeys: selectedRowKeys, onChange: onSelectChange}"
-            :expandedRowKeys="expandedRowKeys"
-            @expand="onExpand"
             @change="handleTableChange">
             <span slot="action" slot-scope="text, record">
               <a @click="myHandleDetail(record, '销售退货入库', prefixNo)">查看</a>
-              <a-divider v-if="btnEnableList.indexOf(1)>-1" type="vertical" />
-              <a v-if="btnEnableList.indexOf(1)>-1" @click="myHandleEdit(record)">编辑</a>
-              <a-divider v-if="btnEnableList.indexOf(1)>-1" type="vertical" />
-              <a v-if="btnEnableList.indexOf(1)>-1" @click="myHandleCopyAdd(record)">复制</a>
-              <a-divider v-if="btnEnableList.indexOf(1)>-1" type="vertical" />
-              <a-popconfirm v-if="btnEnableList.indexOf(1)>-1" title="确定删除吗?" @confirm="() => myHandleDelete(record)">
-                <a>删除</a>
-              </a-popconfirm>
+              <template v-if="(record.status === '0' || record.status === '4') && checkFlag && btnEnableList.indexOf(2)>-1">
+                <a-divider type="vertical" />
+                <a @click="handleRowAudit(record)">审核</a>
+              </template>
+              <template v-if="record.status === '0' && btnEnableList.indexOf(1)>-1">
+                <a-divider type="vertical" />
+                <a @click="myHandleEdit(record)">编辑</a>
+              </template>
+              <template v-if="btnEnableList.indexOf(1)>-1">
+                <a-divider type="vertical" />
+                <a @click="myHandleCopyAdd(record)">复制</a>
+              </template>
+              <template v-if="record.status === '0' && btnEnableList.indexOf(1)>-1">
+                <a-divider type="vertical" />
+                <a-popconfirm title="确定失效该单据吗?" @confirm="() => myHandleDelete(record)">
+                  <a style="color:#ff4d4f;">失效</a>
+                </a-popconfirm>
+              </template>
             </span>
-            <template slot="customRenderStatus" slot-scope="status">
+            <template slot="customRenderDepot" slot-scope="text, record">
+              <div style="line-height: 1.4;">
+                <div>{{ text || '-' }}</div>
+                <div v-if="record.shelfPositions" style="margin-top: 2px;">
+                  <a-tag
+                    v-for="pos in String(record.shelfPositions).split(',').filter(Boolean).slice(0, 3)"
+                    :key="pos"
+                    color="blue"
+                    style="margin: 1px 2px 1px 0; font-family: Consolas, monospace; font-size: 11px;"
+                  >{{ pos }}</a-tag>
+                </div>
+              </div>
+            </template>
+            <template slot="customRenderStatus" slot-scope="status, record">
               <a-tag v-if="status == '0'" color="red">未审核</a-tag>
               <a-tag v-if="status == '1'" color="green">已审核</a-tag>
+              <a-tooltip v-if="status == '4'" :title="record.auditRemark || '审核不通过'">
+                <a-tag color="volcano">审核不通过</a-tag>
+              </a-tooltip>
               <a-tag v-if="status == '2'" color="cyan">完成入库</a-tag>
               <a-tag v-if="status == '3'" color="blue">部分入库</a-tag>
               <a-tag v-if="status == '9'" color="orange">审核中</a-tag>
             </template>
-            <a-table
-              bordered
-              size="small"
-              slot="expandedRowRender"
-              slot-scope="record"
-              :loading="record.loading"
-              :columns="detailColumns"
-              :dataSource="record.childrens"
-              :row-key="record => record.id"
-              :pagination="false">
-            </a-table>
           </a-table>
         </div>
         <!-- table区域-end -->
@@ -213,11 +226,13 @@
   </a-row>
 </template>
 <script>
+  import Vue from 'vue'
   import SaleBackModal from './modules/SaleBackModal'
   import BillDetail from './dialog/BillDetail'
   import BillExcelIframe from '@/components/tools/BillExcelIframe'
   import { JeecgListMixin } from '@/mixins/JeecgListMixin'
   import { BillListMixin } from './mixins/BillListMixin'
+  import { postAction } from '@/api/manage'
   import JEllipsis from '@/components/jeecg/JEllipsis'
   import JDate from '@/components/jeecg/JDate'
   export default {
@@ -263,54 +278,37 @@
           offset: 1
         },
         // 默认索引
-        defDataIndex:['action','organName','number','materialsList','operTimeStr','userName','materialCount','totalPrice','totalTaxLastMoney','needBackMoney',
-          'changeAmount','debt','status'],
+        defDataIndex:['number','status','depotName','organName','materialsList','materialCount','totalPrice','changeAmount','linkNumber','operTimeStr','action'],
         // 默认列
         defColumns: [
+          { title: '退货单号', dataIndex: 'number', width: 165 },
+          { title: '状态', dataIndex: 'status', width: 82, align: "center",
+            scopedSlots: { customRender: 'customRenderStatus' }
+          },
+          { title: '退回仓库 / 货架', dataIndex: 'depotName', width: 150,
+            scopedSlots: { customRender: 'customRenderDepot' }
+          },
+          { title: '客户', dataIndex: 'organName', width: 115, ellipsis: true },
+          { title: '退货商品', dataIndex: 'materialsList', width: 210, ellipsis: true },
+          { title: '数量', dataIndex: 'materialCount', width: 72, align: 'right',
+            customRender: t => (t != null && t !== '' ? Math.round(Number(t)) : 0)
+          },
+          { title: '应退金额', dataIndex: 'totalPrice', width: 92, align: 'right',
+            customRender: t => Math.abs(Number(t || 0)).toFixed(2)
+          },
+          { title: '本次实退', dataIndex: 'changeAmount', width: 92, align: 'right',
+            customRender: t => Math.abs(Number(t || 0)).toFixed(2)
+          },
+          { title: '关联出库单', dataIndex: 'linkNumber', width: 155 },
+          { title: '操作员', dataIndex: 'userName', width: 80, ellipsis: true },
+          { title: '创建时间', dataIndex: 'operTimeStr', width: 150 },
+          { title: '退款账户', dataIndex: 'accountName', width: 90 },
+          { title: '备注', dataIndex: 'remark', width: 180, ellipsis: true },
           {
             title: '操作',
             dataIndex: 'action',
-            align:"center", width: 180,
+            align: "center", width: 205, fixed: 'right',
             scopedSlots: { customRender: 'action' },
-          },
-          { title: '客户', dataIndex: 'organName',width:120, ellipsis:true},
-          { title: '单据编号', dataIndex: 'number',width:160,
-            customRender:function (text,record,index) {
-              text = record.linkNumber?text+"[转]":text
-              return text
-            }
-          },
-          { title: '关联单据', dataIndex: 'linkNumber',width:140},
-          { title: '商品信息', dataIndex: 'materialsList',width:220, ellipsis:true},
-          { title: '单据日期', dataIndex: 'operTimeStr',width:145},
-          { title: '操作员', dataIndex: 'userName',width:80, ellipsis:true},
-          { title: '数量', dataIndex: 'materialCount',width:60},
-          { title: '金额合计', dataIndex: 'totalPrice',width:80},
-          { title: '含税合计', dataIndex: 'totalTaxLastMoney',width:80,
-            customRender:function (text,record,index) {
-              return (record.discountMoney + record.discountLastMoney).toFixed(2);
-            }
-          },
-          { title: '优惠率', dataIndex: 'discount',width:60,
-            customRender:function (text,record,index) {
-              return text? text + '%':''
-            }
-          },
-          { title: '退款优惠', dataIndex: 'discountMoney',width:80},
-          { title: '其它费用', dataIndex: 'otherMoney',width:80},
-          { title: '待退金额', dataIndex: 'needBackMoney',width:80,
-            customRender:function (text,record,index) {
-              let needBackMoney = record.discountLastMoney + record.otherMoney
-              return needBackMoney? needBackMoney.toFixed(2):0
-            }
-          },
-          { title: '结算账户', dataIndex: 'accountName',width:80},
-          { title: '本次退款', dataIndex: 'changeAmount',width:80},
-          { title: '本次欠款', dataIndex: 'debt',width:80},
-          { title: '销售人员', dataIndex: 'salesManStr',width:120},
-          { title: '备注', dataIndex: 'remark',width:200},
-          { title: '状态', dataIndex: 'status', width: 80, align: "center",
-            scopedSlots: { customRender: 'customRenderStatus' }
           }
         ],
         url: {
@@ -325,6 +323,11 @@
     computed: {
     },
     created () {
+      if (!Vue.ls.get('XSTH_UI_V2')) {
+        Vue.ls.remove(this.prefixNo)
+        Vue.ls.set('XSTH_UI_V2', 1)
+        this.initColumnsSetting()
+      }
       this.initSystemConfig()
       this.initCustomer()
       this.initSalesman()
@@ -333,6 +336,18 @@
       this.initAccount()
     },
     methods: {
+      handleRowAudit(record) {
+        if (!record || !record.id) return
+        this.$auditDecision({
+          title: `销售退货审核 — ${record.number || ''}`,
+          passHint: '审核通过后将恢复对应仓库库存。',
+          onConfirm: ({ status, auditRemark }) => postAction(this.url.batchSetStatusUrl, { status, ids: String(record.id), auditRemark }),
+          onSuccess: ({ status }) => {
+            this.$message.success(status === '4' ? '已标记为审核不通过' : '退货审核成功，库存已恢复')
+            this.loadData()
+          }
+        })
+      }
     }
   }
 </script>

@@ -58,6 +58,8 @@ public class DepotItemVo4WithInfoEx extends DepotItem{
 
     private String brand;
 
+    private String defaultSupplierName;
+
     public Long getMId() {
         return MId;
     }
@@ -272,5 +274,13 @@ public class DepotItemVo4WithInfoEx extends DepotItem{
 
     public void setBrand(String brand) {
         this.brand = brand;
+    }
+
+    public String getDefaultSupplierName() {
+        return defaultSupplierName;
+    }
+
+    public void setDefaultSupplierName(String defaultSupplierName) {
+        this.defaultSupplierName = defaultSupplierName;
     }
 }

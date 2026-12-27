@@ -7,6 +7,8 @@ public class Depot {
 
     private String name;
 
+    private String depotCode;
+
     private String address;
 
     private BigDecimal warehousing;
@@ -29,6 +31,8 @@ public class Depot {
 
     private Boolean isDefault;
 
+    private String depotType;
+
     public Long getId() {
         return id;
     }
@@ -43,6 +47,14 @@ public class Depot {
 
     public void setName(String name) {
         this.name = name == null ? null : name.trim();
+    }
+
+    public String getDepotCode() {
+        return depotCode;
+    }
+
+    public void setDepotCode(String depotCode) {
+        this.depotCode = depotCode == null ? null : depotCode.trim().toUpperCase();
     }
 
     public String getAddress() {
@@ -131,5 +143,13 @@ public class Depot {
 
     public void setIsDefault(Boolean isDefault) {
         this.isDefault = isDefault;
+    }
+
+    public String getDepotType() {
+        return depotType;
+    }
+
+    public void setDepotType(String depotType) {
+        this.depotType = depotType == null ? null : depotType.trim();
     }
 }
