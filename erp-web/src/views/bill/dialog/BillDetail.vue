@@ -22,14 +22,9 @@
       >
         {{ detailAuditBtnText }}
       </a-button>
-      <a-button
-        v-if="billType === '采购订单' && model && model.status === '1' && model.execStatus != 2 && model.deleteFlag !== '1'"
-        type="primary"
-        icon="inbox"
-        @click="openDetailReceiveModal"
-      >
-        登记收货 / 分批收货
-      </a-button>
+      <span v-if="billType === '采购订单' && model && model.status === '1' && model.execStatus != 2 && model.deleteFlag !== '1'" style="margin-right: 12px; font-size: 12px; color: #64748b;">
+        收货与上架请由仓管前往「仓库管理 → 采购入库」办理
+      </span>
       <template v-if="isShowPrintBtn">
         <a-button v-if="billPrintFlag" @click="handlePrintPro">三联打印-新版</a-button>
         <a-button v-if="billPrintFlag" @click="handlePrint">三联打印</a-button>
@@ -811,17 +806,17 @@
             </a-col>
             <a-col :span="6">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="收款优惠">
-                {{model.discountMoney}}
+                {{ fmtMoney2(model.discountMoney) }}
               </a-form-item>
             </a-col>
             <a-col :span="6">
               <a-form-item :labelCol="{xs: { span: 24 },sm: { span: 6 }}" :wrapperCol="wrapperCol" label="优惠后金额">
-                {{model.discountLastMoney}}
+                {{ fmtMoney2(model.discountLastMoney) }}
               </a-form-item>
             </a-col>
             <a-col :span="6">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="其它费用">
-                {{model.otherMoney}}
+                {{ fmtMoney2(model.otherMoney) }}
               </a-form-item>
             </a-col>
           </a-row>
@@ -833,17 +828,17 @@
             </a-col>
             <a-col v-if="model.deposit" :span="6">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="扣除订金">
-                {{model.deposit}}
+                {{ fmtMoney2(model.deposit) }}
               </a-form-item>
             </a-col>
             <a-col :span="6">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="本次收款">
-                {{model.changeAmount}}
+                {{ fmtMoney2(model.changeAmount) }}
               </a-form-item>
             </a-col>
             <a-col :span="6">
               <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="本次欠款">
-                {{model.debt}}
+                {{ fmtMoney2(model.debt) }}
               </a-form-item>
             </a-col>
             <a-col v-if="model.hasBackFlag" :span="6">
@@ -1286,7 +1281,7 @@
         </a-col>
         <a-col :span="8">
           <div style="font-size: 12px; color: #64748b; margin-bottom: 4px;">本批快递单号（选填）</div>
-          <a-input v-model="detailReceiveForm.tracking_no" placeholder="选填" />
+          <a-input v-model="detailReceiveForm.tracking_no" placeholder="二次/分批到货单号可不同（选填）" />
         </a-col>
       </a-row>
       <a-table
@@ -1503,11 +1498,11 @@
           { title: '多属性', dataIndex: 'sku'},
           { title: '数量', dataIndex: 'operNumber'},
           { title: '已采购', dataIndex: 'finishNumber'},
-          { title: '单价', dataIndex: 'unitPrice'},
-          { title: '金额', dataIndex: 'allPrice'},
+          { title: '单价', dataIndex: 'unitPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '金额', dataIndex: 'allPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '税率(%)', dataIndex: 'taxRate'},
-          { title: '税额', dataIndex: 'taxMoney'},
-          { title: '价税合计', dataIndex: 'taxLastMoney'},
+          { title: '税额', dataIndex: 'taxMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '价税合计', dataIndex: 'taxLastMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '备注', dataIndex: 'remark'}
         ],
         purchaseInColumns: [
@@ -1533,11 +1528,11 @@
           { title: '累计已入库', dataIndex: '_poReceivedQty'},
           { title: '剩余待收', dataIndex: '_poPendingQty'},
           { title: '已入库', dataIndex: 'finishNumber'},
-          { title: '单价', dataIndex: 'unitPrice'},
-          { title: '金额', dataIndex: 'allPrice'},
+          { title: '单价', dataIndex: 'unitPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '金额', dataIndex: 'allPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '税率(%)', dataIndex: 'taxRate'},
-          { title: '税额', dataIndex: 'taxMoney'},
-          { title: '价税合计', dataIndex: 'taxLastMoney'},
+          { title: '税额', dataIndex: 'taxMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '价税合计', dataIndex: 'taxLastMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '重量', dataIndex: 'weight'},
           { title: '仓位货架', dataIndex: 'position'},
           { title: '备注', dataIndex: 'remark'}
@@ -1562,11 +1557,11 @@
           { title: '多属性', dataIndex: 'sku'},
           { title: '数量', dataIndex: 'operNumber'},
           { title: '已出库', dataIndex: 'finishNumber'},
-          { title: '单价', dataIndex: 'unitPrice'},
-          { title: '金额', dataIndex: 'allPrice'},
+          { title: '单价', dataIndex: 'unitPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '金额', dataIndex: 'allPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '税率(%)', dataIndex: 'taxRate'},
-          { title: '税额', dataIndex: 'taxMoney'},
-          { title: '价税合计', dataIndex: 'taxLastMoney'},
+          { title: '税额', dataIndex: 'taxMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '价税合计', dataIndex: 'taxLastMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '重量', dataIndex: 'weight'},
           { title: '仓位货架', dataIndex: 'position'},
           { title: '备注', dataIndex: 'remark'}
@@ -1588,11 +1583,11 @@
           { title: '数量', dataIndex: 'operNumber'},
           { title: '已采购', dataIndex: 'finishPurchaseNumber'},
           { title: '已销售', dataIndex: 'finishNumber'},
-          { title: '单价', dataIndex: 'unitPrice'},
-          { title: '金额', dataIndex: 'allPrice'},
+          { title: '单价', dataIndex: 'unitPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '金额', dataIndex: 'allPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '税率(%)', dataIndex: 'taxRate'},
-          { title: '税额', dataIndex: 'taxMoney'},
-          { title: '价税合计', dataIndex: 'taxLastMoney'},
+          { title: '税额', dataIndex: 'taxMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '价税合计', dataIndex: 'taxLastMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '备注', dataIndex: 'remark'}
         ],
         saleOutColumns: [
@@ -1615,11 +1610,11 @@
           { title: '多属性', dataIndex: 'sku'},
           { title: '数量', dataIndex: 'operNumber'},
           { title: '已出库', dataIndex: 'finishNumber'},
-          { title: '单价', dataIndex: 'unitPrice'},
-          { title: '金额', dataIndex: 'allPrice'},
+          { title: '单价', dataIndex: 'unitPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '金额', dataIndex: 'allPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '税率(%)', dataIndex: 'taxRate'},
-          { title: '税额', dataIndex: 'taxMoney'},
-          { title: '价税合计', dataIndex: 'taxLastMoney'},
+          { title: '税额', dataIndex: 'taxMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '价税合计', dataIndex: 'taxLastMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '重量', dataIndex: 'weight'},
           { title: '仓位货架', dataIndex: 'position'},
           { title: '备注', dataIndex: 'remark'}
@@ -1644,11 +1639,11 @@
           { title: '多属性', dataIndex: 'sku'},
           { title: '数量', dataIndex: 'operNumber'},
           { title: '已入库', dataIndex: 'finishNumber'},
-          { title: '单价', dataIndex: 'unitPrice'},
-          { title: '金额', dataIndex: 'allPrice'},
+          { title: '单价', dataIndex: 'unitPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '金额', dataIndex: 'allPrice', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '税率(%)', dataIndex: 'taxRate'},
-          { title: '税额', dataIndex: 'taxMoney'},
-          { title: '价税合计', dataIndex: 'taxLastMoney'},
+          { title: '税额', dataIndex: 'taxMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
+          { title: '价税合计', dataIndex: 'taxLastMoney', customRender: (t) => (t === undefined || t === null || t === '' || isNaN(Number(t))) ? '' : Number(t).toFixed(2) },
           { title: '重量', dataIndex: 'weight'},
           { title: '仓位货架', dataIndex: 'position'},
           { title: '备注', dataIndex: 'remark'}
@@ -2229,10 +2224,11 @@
       openDetailReceiveModal () {
         if (!this.model || !this.model.number) return
         this.detailReceiveVisible = true
+        const hasPrevBatches = (this.poReceivingSummary && (this.poReceivingSummary.batches || []).length > 0) || Number(this.model.execStatus) === 4
         this.detailReceiveForm = {
           depot_id: undefined,
           auto_approve: true,
-          tracking_no: this.model.trackingNo || '',
+          tracking_no: hasPrevBatches ? '' : (this.model.trackingNo || ''),
           remark: ''
         }
         this.loadPoReceivingSummary(this.model.number)
@@ -2305,6 +2301,10 @@
           depot_name: r.depotName || ''
         })))
         if (!ok) this.$message.warning('浏览器拦截了打印窗口，请允许弹窗后重试')
+      },
+      fmtMoney2 (val) {
+        if (val === undefined || val === null || val === '' || isNaN(Number(val))) return '0.00'
+        return Number(val).toFixed(2)
       },
       formatExecStatus(val) {
         const key = String(val)

@@ -111,6 +111,28 @@ def compute_factory_pricing(
     }
 
 
+def compute_mpq_purchase_qty(
+    shortage_qty: float,
+    pack_qty: float = 1.0,
+    moq: float = 1.0,
+) -> Tuple[float, int, float]:
+    """根据净缺口、最小采购包装(MPQ)及 MOQ 计算整包采购量 (purchase_qty, purchase_packs, surplus_qty)。"""
+    need = max(0.0, float(shortage_qty or 0.0))
+    if need <= 1e-9:
+        return 0.0, 0, 0.0
+    pq = max(1.0, float(pack_qty or 1.0))
+    min_ord = max(0.0, float(moq or 0.0))
+    if pq <= 1.0 + 1e-9:
+        p_qty = float(math.ceil(max(need, min_ord) - 1e-9))
+        packs = int(math.ceil(p_qty / pq - 1e-9))
+    else:
+        eff_need = max(need, min_ord)
+        packs = int(math.ceil(eff_need / pq - 1e-9))
+        p_qty = round(packs * pq, 4)
+    surplus = round(max(0.0, p_qty - need), 4)
+    return p_qty, packs, surplus
+
+
 @contextmanager
 def _erp_db(dict_cursor: bool = True):
     conn = pymysql.connect(
@@ -779,6 +801,8 @@ def ensure_erp_bom_schema_and_menu() -> None:
                         ("prev_price", "DECIMAL(18,6) NOT NULL DEFAULT 0.000000"),
                         ("price_change_pct", "DECIMAL(10,2) NOT NULL DEFAULT 0.00"),
                         ("last_bom_name", "VARCHAR(200) DEFAULT ''"),
+                        ("pack_qty", "DECIMAL(18,4) NOT NULL DEFAULT 1.0000"),
+                        ("pack_unit", "VARCHAR(32) NOT NULL DEFAULT '盘'"),
                     ],
                 ),
                 (
@@ -799,6 +823,19 @@ def ensure_erp_bom_schema_and_menu() -> None:
                     )
                     if int((cur.fetchone() or {}).get("cnt") or 0) == 0:
                         cur.execute(f"ALTER TABLE `{tbl}` ADD COLUMN `{col_name}` {col_type}")
+
+            # 幂等清理已废除字段 allow_split（统一由 pack_qty > 1 决定整包采购）
+            for legacy_tbl in ("cs_erp_bom_material", "cs_erp_bom_supplier_quote"):
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS cnt
+                    FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = 'allow_split'
+                    """,
+                    (legacy_tbl,),
+                )
+                if int((cur.fetchone() or {}).get("cnt") or 0) > 0:
+                    cur.execute(f"ALTER TABLE `{legacy_tbl}` DROP COLUMN `allow_split`")
 
             cur.execute(
                 """
@@ -934,7 +971,7 @@ def ensure_erp_bom_schema_and_menu() -> None:
 
             if need_role_seed:
                 cur.execute(
-                    "SELECT id, key_id, value, btn_str FROM jsh_user_business WHERE type = 'RoleFunctions' AND value LIKE %s",
+                    "SELECT id, key_id, value, btn_str FROM jsh_user_business WHERE type = 'RoleFunctions' AND key_id IN ('1', '10') AND value LIKE %s",
                     ("%[23]%",),
                 )
                 role_rows = cur.fetchall() or []
@@ -1958,6 +1995,9 @@ def _resolve_master_material_id(
     std_p = price if (price > 0 and status != "DNP") else 0.0
     pack_qty = max(1.0, float(it.get("pack_qty") or 1.0))
 
+    erp_bar_code = _clean_str(it.get("erp_bar_code"))
+    mat_code_init = (_clean_str(it.get("lcsc_code")) or erp_bar_code or "")[:64]
+
     cur.execute(
         """
         INSERT INTO cs_erp_bom_material (
@@ -1967,7 +2007,7 @@ def _resolve_master_material_id(
         """,
         (
             tenant_id,
-            (_clean_str(it.get("lcsc_code")) or "")[:64],
+            mat_code_init,
             key[:255],
             _clean_str(it.get("part_name"))[:120],
             _clean_str(it.get("spec"))[:255],
@@ -1983,8 +2023,23 @@ def _resolve_master_material_id(
         ),
     )
     mat_id = int(cur.lastrowid)
-    if not _clean_str(it.get("lcsc_code")):
+    if not mat_code_init:
         cur.execute("UPDATE cs_erp_bom_material SET material_code = %s WHERE id = %s AND material_code = ''", (f"MAT-{mat_id:05d}", mat_id))
+    # 若显式传入 erp_bar_code，立即绑定到已有 jsh_material
+    if erp_bar_code:
+        cur.execute(
+            """
+            SELECT me.material_id FROM jsh_material_extend me
+            JOIN jsh_material m ON me.material_id = m.id
+            WHERE me.tenant_id = %s AND me.bar_code = %s
+              AND COALESCE(me.delete_Flag, '0') != '1' AND COALESCE(m.delete_flag, '0') != '1'
+            LIMIT 1
+            """,
+            (tenant_id, erp_bar_code),
+        )
+        ex_m = cur.fetchone()
+        if ex_m and ex_m.get("material_id"):
+            cur.execute("UPDATE cs_erp_bom_material SET erp_material_id = %s WHERE id = %s", (int(ex_m["material_id"]), mat_id))
     if spec_key and spec_key != key:
         cur.execute(
             """
@@ -2672,20 +2727,64 @@ def get_erp_bom_detail(bom_id: int, tenant_id: int) -> Optional[Dict[str, Any]]:
                 return None
             cur.execute("SELECT * FROM cs_erp_bom_item WHERE bom_id = %s AND is_valid = 0 ORDER BY id ASC", (bom_id,))
             items = [_row_dict(r) for r in cur.fetchall()]
-            # 实时关联 ERP 原生仓库剩余数量 (jsh_material_current_stock)
+            # 实时关联 ERP 原生仓库剩余数量 (jsh_material_current_stock) 与最小采购包装 (MPQ/MOQ)
             mat_ids = list({int(it["master_material_id"]) for it in items if it.get("master_material_id")})
             mid_to_emid: Dict[int, int] = {}
+            mid_to_meta: Dict[int, Dict[str, Any]] = {}
+            mid_to_moq: Dict[int, float] = {}
             if mat_ids:
                 ph_m = ",".join(["%s"] * len(mat_ids))
-                cur.execute(f"SELECT id, erp_material_id FROM cs_erp_bom_material WHERE tenant_id = %s AND id IN ({ph_m})", [tenant_id, *mat_ids])
+                cur.execute(
+                    f"SELECT id, erp_material_id, pack_qty, pack_unit FROM cs_erp_bom_material WHERE tenant_id = %s AND id IN ({ph_m})",
+                    [tenant_id, *mat_ids],
+                )
                 for r in cur.fetchall() or []:
+                    rid = int(r["id"])
                     if r.get("erp_material_id"):
-                        mid_to_emid[int(r["id"])] = int(r["erp_material_id"])
+                        mid_to_emid[rid] = int(r["erp_material_id"])
+                    mid_to_meta[rid] = {
+                        "pack_qty": max(1.0, float(r.get("pack_qty") or 1.0)),
+                        "pack_unit": _clean_str(r.get("pack_unit") or "盘") or "盘",
+                    }
+                cur.execute(
+                    f"""
+                    SELECT material_id, supplier_name, moq, pack_qty, pack_unit, is_preferred
+                    FROM cs_erp_bom_supplier_quote
+                    WHERE tenant_id = %s AND material_id IN ({ph_m}) AND is_active = 1 AND is_valid = 0
+                    ORDER BY is_preferred DESC, effective_unit_price ASC, moq ASC
+                    """,
+                    [tenant_id, *mat_ids],
+                )
+                mid_sup_quote: Dict[Tuple[int, str], Dict[str, Any]] = {}
+                mid_best_quote: Dict[int, Dict[str, Any]] = {}
+                for qr in cur.fetchall() or []:
+                    qmid = int(qr["material_id"])
+                    qsup = _clean_str(qr.get("supplier_name"))
+                    qdata = {
+                        "moq": max(1.0, float(qr.get("moq") or 1.0)),
+                        "pack_qty": max(1.0, float(qr.get("pack_qty") or 1.0)),
+                        "pack_unit": _clean_str(qr.get("pack_unit") or "盘") or "盘",
+                    }
+                    if qmid not in mid_best_quote:
+                        mid_best_quote[qmid] = qdata
+                    if qsup and (qmid, qsup) not in mid_sup_quote:
+                        mid_sup_quote[(qmid, qsup)] = qdata
             live_stk = _get_live_erp_stock_map(cur, tenant_id, list(mid_to_emid.values()))
             for it in items:
                 mid = int(it["master_material_id"]) if it.get("master_material_id") else 0
                 emid = mid_to_emid.get(mid, 0)
                 it["live_stock"] = live_stk.get(emid, 0.0) if emid else 0.0
+                mm = mid_to_meta.get(mid) or {}
+                item_sup = _clean_str(it.get("source_channel"))
+                sq = mid_sup_quote.get((mid, item_sup)) or mid_best_quote.get(mid)
+                if sq:
+                    it["pack_qty"] = sq["pack_qty"] if sq["pack_qty"] > 1.0 else mm.get("pack_qty", 1.0)
+                    it["pack_unit"] = sq["pack_unit"] or mm.get("pack_unit", "盘")
+                    it["moq"] = sq["moq"]
+                else:
+                    it["pack_qty"] = mm.get("pack_qty", max(1.0, float(it.get("pack_qty") or 1.0)))
+                    it["pack_unit"] = mm.get("pack_unit", "盘")
+                    it["moq"] = 1.0
             cur.execute(
                 """
                 SELECT id, version_no, total_cost, pricing_mode, pricing_value, rounding_mode,
@@ -3260,7 +3359,7 @@ def update_master_material_meta(material_id: int, tenant_id: int, payload: Dict[
                     _clean_str(payload.get("lcsc_code", old.get("lcsc_code")))[:64],
                     _clean_str(payload.get("unit", old.get("unit") or "PCS"))[:32],
                     _clean_str(payload.get("pack_unit", old.get("pack_unit") or "盘"))[:32],
-                    max(0.0001, float(payload.get("pack_qty") if payload.get("pack_qty") is not None else (old.get("pack_qty") or 1.0))),
+                    max(1.0, float(payload.get("pack_qty") if payload.get("pack_qty") is not None else (old.get("pack_qty") or 1.0))),
                     _clean_str(payload.get("default_supplier", old.get("default_supplier") or ""))[:120],
                     new_depot_id,
                     max(0.0, loss_rate),
@@ -3302,6 +3401,8 @@ def upsert_supplier_quote(tenant_id: int, material_id: int, payload: Dict[str, A
     tax_rate_pct = max(0.0, float(payload.get("tax_rate_pct") if payload.get("tax_rate_pct") is not None else 13.0))
     eff_price = _compute_effective_quote_price(raw_price, tax_included=bool(tax_included), tax_rate_pct=tax_rate_pct)
     moq = max(1.0, float(payload.get("moq") or 1.0))
+    pack_qty = max(1.0, float(payload.get("pack_qty") or 1.0))
+    pack_unit = (_clean_str(payload.get("pack_unit") or "盘") or "盘")[:32]
     lead_time = max(0, int(payload.get("lead_time_days") if payload.get("lead_time_days") is not None else 1))
     valid_until = _clean_str(payload.get("valid_until"))[:16]
     is_preferred = 1 if bool(payload.get("is_preferred", False)) else 0
@@ -3349,7 +3450,8 @@ def upsert_supplier_quote(tenant_id: int, material_id: int, payload: Dict[str, A
                     """
                     UPDATE cs_erp_bom_supplier_quote
                     SET supplier_name=%s, brand=%s, alt_mpn=%s, vendor_sku=%s,
-                        moq=%s, raw_price=%s, tax_included=%s, tax_rate_pct=%s, effective_unit_price=%s,
+                        moq=%s, pack_qty=%s, pack_unit=%s,
+                        raw_price=%s, tax_included=%s, tax_rate_pct=%s, effective_unit_price=%s,
                         prev_price=CASE WHEN %s THEN %s ELSE prev_price END,
                         price_change_pct=CASE WHEN %s THEN %s ELSE price_change_pct END,
                         lead_time_days=%s, valid_until=%s, is_preferred=%s, is_active=%s, remark=%s
@@ -3361,6 +3463,8 @@ def upsert_supplier_quote(tenant_id: int, material_id: int, payload: Dict[str, A
                         _clean_str(payload.get("alt_mpn"))[:120],
                         _clean_str(payload.get("vendor_sku"))[:64],
                         moq,
+                        pack_qty,
+                        pack_unit,
                         raw_price,
                         tax_included,
                         tax_rate_pct,
@@ -3385,9 +3489,9 @@ def upsert_supplier_quote(tenant_id: int, material_id: int, payload: Dict[str, A
                     """
                     INSERT INTO cs_erp_bom_supplier_quote (
                       tenant_id, material_id, supplier_name, brand, alt_mpn, vendor_sku,
-                      moq, raw_price, tax_included, tax_rate_pct, effective_unit_price,
+                      moq, pack_qty, pack_unit, raw_price, tax_included, tax_rate_pct, effective_unit_price,
                       lead_time_days, valid_until, is_preferred, is_active, remark
-                    ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                     """,
                     (
                         tenant_id,
@@ -3397,6 +3501,8 @@ def upsert_supplier_quote(tenant_id: int, material_id: int, payload: Dict[str, A
                         _clean_str(payload.get("alt_mpn"))[:120],
                         _clean_str(payload.get("vendor_sku"))[:64],
                         moq,
+                        pack_qty,
+                        pack_unit,
                         raw_price,
                         tax_included,
                         tax_rate_pct,
@@ -3414,13 +3520,13 @@ def upsert_supplier_quote(tenant_id: int, material_id: int, payload: Dict[str, A
             if is_preferred:
                 if eff_price > 0:
                     cur.execute(
-                        "UPDATE cs_erp_bom_material SET std_price = %s, preferred_quote_id = %s, default_supplier = %s WHERE id = %s AND tenant_id = %s",
-                        (eff_price, saved_qid, supplier_name[:120], material_id, tenant_id),
+                        "UPDATE cs_erp_bom_material SET std_price = %s, preferred_quote_id = %s, default_supplier = %s, pack_qty = %s, pack_unit = %s WHERE id = %s AND tenant_id = %s",
+                        (eff_price, saved_qid, supplier_name[:120], pack_qty, pack_unit, material_id, tenant_id),
                     )
                 else:
                     cur.execute(
-                        "UPDATE cs_erp_bom_material SET preferred_quote_id = %s, default_supplier = %s WHERE id = %s AND tenant_id = %s",
-                        (saved_qid, supplier_name[:120], material_id, tenant_id),
+                        "UPDATE cs_erp_bom_material SET preferred_quote_id = %s, default_supplier = %s, pack_qty = %s, pack_unit = %s WHERE id = %s AND tenant_id = %s",
+                        (saved_qid, supplier_name[:120], pack_qty, pack_unit, material_id, tenant_id),
                     )
                 # 单向同步到 ERP 商品主表 default_supplier_id 与默认采购成本价
                 erp_mid = mat_info.get("erp_material_id")
@@ -4293,7 +4399,7 @@ def _get_default_factory_depot_id(cur, tenant_id: int) -> int:
 
 
 def _ensure_erp_material_for_bom_material(cur, tenant_id: int, mat_row: Dict[str, Any]) -> int:
-    """将 cs_erp_bom_material 幂等映射/创建为 ERP 原生 jsh_material + jsh_material_extend。"""
+    """将 cs_erp_bom_material 幂等映射/创建为 ERP 原生 jsh_material + jsh_material_extend（优先匹配已有主档，避免生成重复物料）。"""
     existing_eid = mat_row.get("erp_material_id")
     if existing_eid:
         cur.execute(
@@ -4305,26 +4411,56 @@ def _ensure_erp_material_for_bom_material(cur, tenant_id: int, mat_row: Dict[str
 
     mid = int(mat_row["id"])
     code = (_clean_str(mat_row.get("material_code")) or f"BOMM-{mid:05d}")[:50]
-    cur.execute(
-        """
-        SELECT me.material_id FROM jsh_material_extend me
-        JOIN jsh_material m ON me.material_id = m.id
-        WHERE me.tenant_id = %s AND me.bar_code = %s
-          AND COALESCE(me.delete_Flag, '0') != '1' AND COALESCE(m.delete_flag, '0') != '1'
-        LIMIT 1
-        """,
-        (tenant_id, code),
-    )
-    found = cur.fetchone()
-    if found:
-        emid = int(found["material_id"])
-        cur.execute("UPDATE cs_erp_bom_material SET erp_material_id = %s WHERE id = %s", (emid, mid))
-        return emid
-
-    cat_id = _ensure_bom_erp_category(cur, tenant_id)
+    lcsc = _clean_str(mat_row.get("lcsc_code"))[:50]
+    mpn = _clean_str(mat_row.get("mpn"))[:50]
     part_name = (_clean_str(mat_row.get("part_name")) or _clean_str(mat_row.get("spec")) or code)[:100]
     spec = _clean_str(mat_row.get("spec"))[:100]
     footprint = _clean_str(mat_row.get("footprint"))[:50]
+
+    # 1. 按条码精确匹配（material_code / lcsc_code / mpn）
+    candidate_codes = [c for c in dict.fromkeys([code, lcsc, mpn]) if c]
+    if candidate_codes:
+        ph = ",".join(["%s"] * len(candidate_codes))
+        cur.execute(
+            f"""
+            SELECT me.material_id FROM jsh_material_extend me
+            JOIN jsh_material m ON me.material_id = m.id
+            WHERE me.tenant_id = %s AND me.bar_code IN ({ph})
+              AND COALESCE(me.delete_Flag, '0') != '1' AND COALESCE(m.delete_flag, '0') != '1'
+            ORDER BY CASE WHEN IFNULL(m.remark,'') != 'BOM物料中心自动同步' THEN 0 ELSE 1 END, m.id ASC
+            LIMIT 1
+            """,
+            [tenant_id, *candidate_codes],
+        )
+        found = cur.fetchone()
+        if found:
+            emid = int(found["material_id"])
+            cur.execute("UPDATE cs_erp_bom_material SET erp_material_id = %s WHERE id = %s", (emid, mid))
+            return emid
+
+    # 2. 按名称 + 规格/封装优先匹配已有非自动同步的 ERP 物料主档（防止产生重复物料如 MAT-00001）
+    if part_name:
+        cur.execute(
+            """
+            SELECT m.id, m.standard, m.model
+            FROM jsh_material m
+            WHERE m.tenant_id = %s AND m.name = %s AND COALESCE(m.delete_flag, '0') != '1'
+            ORDER BY
+              CASE WHEN IFNULL(m.remark,'') != 'BOM物料中心自动同步' THEN 0 ELSE 1 END,
+              CASE WHEN (%s != '' AND (m.standard = %s OR %s LIKE CONCAT(m.standard, '%%') OR m.standard LIKE CONCAT(%s, '%%'))) THEN 0 ELSE 1 END,
+              CASE WHEN (%s != '' AND m.model = %s) THEN 0 ELSE 1 END,
+              m.id ASC
+            LIMIT 1
+            """,
+            (tenant_id, part_name, spec, spec, spec, spec, footprint, footprint),
+        )
+        found_by_name = cur.fetchone()
+        if found_by_name and found_by_name.get("id"):
+            emid = int(found_by_name["id"])
+            cur.execute("UPDATE cs_erp_bom_material SET erp_material_id = %s WHERE id = %s", (emid, mid))
+            return emid
+
+    cat_id = _ensure_bom_erp_category(cur, tenant_id)
     brand = _clean_str(mat_row.get("brand"))[:50]
     unit = (_clean_str(mat_row.get("unit")) or "PCS")[:20]
     std_price = round(float(mat_row.get("std_price") or 0.0), 6)
@@ -4662,6 +4798,8 @@ def calculate_bom_prep_plan(
                 "brand": _clean_str((mat or {}).get("brand")) or _clean_str(it.get("brand")),
                 "supplier_name": sup_name,
                 "unit": _clean_str((mat or {}).get("unit")) or _clean_str(it.get("unit")) or "PCS",
+                "pack_qty": max(1.0, float((mat or {}).get("pack_qty") or it.get("pack_qty") or 1.0)),
+                "pack_unit": _clean_str((mat or {}).get("pack_unit") or "盘") or "盘",
                 "factory_stock": fac_q,
                 "req_qty": 0.0,
                 "unit_price": unit_price,
@@ -4682,8 +4820,14 @@ def calculate_bom_prep_plan(
         req_qty = int(math.ceil(rec["req_qty"]))
         fac_stk = float(rec["factory_stock"] or 0.0)
         shortage = max(0, int(math.ceil(max(0.0, req_qty - fac_stk))))
-        amt = round(shortage * float(rec["unit_price"] or 0.0), 6)
+        pq = float(rec.get("pack_qty") or 1.0)
+        pu = _clean_str(rec.get("pack_unit") or "盘") or "盘"
+        p_qty, p_packs, surplus = compute_mpq_purchase_qty(shortage, pack_qty=pq)
+        amt = round(p_qty * float(rec["unit_price"] or 0.0), 6)
         total_amount += amt
+        mpq_remark = ""
+        if shortage > 0 and pq > 1.0:
+            mpq_remark = f"净缺口 {shortage:g} {rec['unit']} → 按最小包装 {pq:g} {rec['unit']}/{pu} 整包请购 {p_packs} {pu}（{p_qty:g} {rec['unit']}），预计结余 {surplus:g} {rec['unit']}"
         items_out.append({
             "material_id": rec["material_id"],
             "erp_material_id": rec["erp_material_id"],
@@ -4694,9 +4838,15 @@ def calculate_bom_prep_plan(
             "brand": rec["brand"],
             "supplier_name": rec["supplier_name"],
             "unit": rec["unit"],
+            "pack_qty": pq,
+            "pack_unit": pu,
             "req_qty": req_qty,
             "factory_stock": fac_stk,
-            "plan_qty": shortage,
+            "net_shortage_qty": shortage,
+            "plan_qty": p_qty,
+            "purchase_packs": p_packs,
+            "surplus_qty": surplus,
+            "remark": mpq_remark,
             "unit_price": round(float(rec["unit_price"] or 0.0), 6),
             "amount": amt,
             "bom_sources": "；".join(rec["bom_sources"][:6]),
@@ -4747,7 +4897,11 @@ def create_native_purchase_apply(
                 me_id, unit_str = _get_material_extend_id(cur, tenant_id, emid)
                 all_p = round(qty * uprice, 6)
                 total_price += all_p
-                detail_rows.append((emid, me_id or None, unit_str, qty, qty, uprice, all_p, _clean_str(it.get("remark"))[:200]))
+                pq = max(1.0, float(it.get("pack_qty") or 1.0))
+                pu = _clean_str(it.get("pack_unit") or "个")[:32] or "个"
+                pc = int(it.get("purchase_packs") or math.ceil(qty / pq))
+                nsq = round(float(it.get("net_shortage_qty") if it.get("net_shortage_qty") is not None else qty), 4)
+                detail_rows.append((emid, me_id or None, unit_str, qty, qty, uprice, all_p, _clean_str(it.get("remark"))[:200], pq, pu, pc, nsq))
 
             if not detail_rows:
                 raise ValueError("未能匹配到有效的 ERP 物料，无法生成请购单")
@@ -4766,16 +4920,17 @@ def create_native_purchase_apply(
             )
             hid = int(cur.lastrowid)
             item_inserts = []
-            for emid, me_id, unit_str, qty, _bq, uprice, all_p, rem in detail_rows:
+            for emid, me_id, unit_str, qty, _bq, uprice, all_p, rem, pq, pu, pc, nsq in detail_rows:
                 cur.execute("SELECT default_supplier_id FROM jsh_material WHERE id = %s LIMIT 1", (emid,))
                 ds = (cur.fetchone() or {}).get("default_supplier_id")
-                item_inserts.append((tenant_id, hid, emid, me_id, ds, unit_str, qty, uprice, all_p, rem[:255], operator_name[:64], operator_name[:64]))
+                item_inserts.append((tenant_id, hid, emid, me_id, ds, unit_str, qty, uprice, all_p, rem[:255], pq, pu, pc, nsq, operator_name[:64], operator_name[:64]))
             cur.executemany(
                 """
                 INSERT INTO erp_purchase_apply_item
                   (tenant_id, apply_id, material_id, material_extend_id, default_supplier_id,
-                   unit, qty, unit_price, amount, remark, create_user, update_user, is_valid)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0)
+                   unit, qty, unit_price, amount, remark, pack_qty, pack_unit, pack_count, net_shortage_qty,
+                   create_user, update_user, is_valid)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0)
                 """,
                 item_inserts,
             )
@@ -5080,14 +5235,21 @@ def create_production_plan(
             )
             calc_items = prep_calc.get("items") or []
             if apply_mode == "FULL_REQ":
-                need_items = [
-                    {**x, "plan_qty": x.get("req_qty") or 0, "qty": x.get("req_qty") or 0}
-                    for x in calc_items if float(x.get("req_qty") or 0.0) > 0
-                ]
-                mode_label = "按所需总数量请购"
+                need_items = []
+                for x in calc_items:
+                    rq = float(x.get("req_qty") or 0.0)
+                    if rq <= 0:
+                        continue
+                    pq = float(x.get("pack_qty") or 1.0)
+                    pu = _clean_str(x.get("pack_unit") or "盘") or "盘"
+                    p_qty, p_packs, surplus = compute_mpq_purchase_qty(rq, pack_qty=pq)
+                    u_str = _clean_str(x.get("unit") or "PCS")
+                    rmk = f"生产需求 {rq:g} {u_str} → 按最小包装 {pq:g} {u_str}/{pu} 整包请购 {p_packs} {pu}（{p_qty:g} {u_str}），预计结余 {surplus:g} {u_str}" if (pq > 1.0) else ""
+                    need_items.append({**x, "plan_qty": p_qty, "qty": p_qty, "purchase_packs": p_packs, "net_shortage_qty": rq, "remark": rmk})
+                mode_label = "按所需总数量整包请购"
             else:
                 need_items = [x for x in calc_items if float(x.get("plan_qty") or 0.0) > 0]
-                mode_label = "合计仓库库存请购"
+                mode_label = "按净缺口整包请购"
 
             if need_items:
                 apply_res = create_native_purchase_apply(

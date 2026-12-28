@@ -6,24 +6,37 @@
         <div class="table-page-search-wrapper">
           <!-- 搜索区域 -->
           <a-form layout="inline" @keyup.enter.native="searchQuery">
-            <a-row :gutter="24">
-              <a-col :md="6" :sm="24">
+            <a-row :gutter="16">
+              <a-col :md="5" :sm="24">
                 <a-form-item label="入库单号" :labelCol="labelCol" :wrapperCol="wrapperCol">
                   <a-input placeholder="请输入入库单号" v-model="queryParam.number"></a-input>
                 </a-form-item>
               </a-col>
-              <a-col :md="6" :sm="24">
+              <a-col :md="4" :sm="24">
+                <a-form-item label="审核状态" :labelCol="{ span: 8 }" :wrapperCol="{ span: 16 }">
+                  <a-select placeholder="审核状态" allow-clear v-model="queryParam.status" @change="searchQuery">
+                    <a-select-option value="">全部</a-select-option>
+                    <a-select-option value="0">未审核</a-select-option>
+                    <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
+                    <a-select-option value="1">已审核</a-select-option>
+                    <a-select-option value="4">审核不通过</a-select-option>
+                    <a-select-option value="3">部分入库</a-select-option>
+                    <a-select-option value="2">完成入库</a-select-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+              <a-col :md="5" :sm="24">
                 <a-form-item label="请购单号" :labelCol="labelCol" :wrapperCol="wrapperCol">
                   <a-input placeholder="请输入请购单号" v-model="queryParam.linkApply"></a-input>
                 </a-form-item>
               </a-col>
-              <a-col :md="6" :sm="24">
+              <a-col :md="5" :sm="24">
                 <a-form-item label="采购单号" :labelCol="labelCol" :wrapperCol="wrapperCol">
                   <a-input placeholder="请输入采购单号" v-model="queryParam.linkNumber"></a-input>
                 </a-form-item>
               </a-col>
               <span style="float: left;overflow: hidden;" class="table-page-search-submitButtons">
-                <a-col :md="6" :sm="24">
+                <a-col :md="5" :sm="24">
                   <a-button type="primary" @click="searchQuery">查询</a-button>
                   <a-button style="margin-left: 8px" @click="searchReset">重置</a-button>
                   <a @click="handleToggleSearch" style="margin-left: 8px">
@@ -130,19 +143,6 @@
                   </a-form-item>
                 </a-col>
                 <a-col :md="6" :sm="24">
-                  <a-form-item label="审核状态" :labelCol="labelCol" :wrapperCol="wrapperCol">
-                    <a-select placeholder="请选择审核状态" allow-clear v-model="queryParam.status">
-                      <a-select-option value="">全部</a-select-option>
-                      <a-select-option value="0">未审核</a-select-option>
-                      <a-select-option value="9" v-if="!checkFlag">审核中</a-select-option>
-                      <a-select-option value="1">已审核</a-select-option>
-                      <a-select-option value="4">审核不通过</a-select-option>
-                      <a-select-option value="3">部分入库</a-select-option>
-                      <a-select-option value="2">完成入库</a-select-option>
-                    </a-select>
-                  </a-form-item>
-                </a-col>
-                <a-col :md="6" :sm="24">
                   <a-form-item label="备注" :labelCol="labelCol" :wrapperCol="wrapperCol">
                     <a-input placeholder="请输入备注" v-model="queryParam.remark"></a-input>
                   </a-form-item>
@@ -165,9 +165,9 @@
           </a-button>
           <a-button
             icon="car"
-            :disabled="selectedRowKeys.length === 0"
+            :disabled="selectedUnauditIds.length === 0"
             @click="openBatchTrackingModal">
-            批量登记物流/快递{{ selectedRowKeys.length ? ' (' + selectedRowKeys.length + ')' : '' }}
+            批量登记物流/快递{{ selectedUnauditIds.length ? ' (' + selectedUnauditIds.length + ')' : '' }}
           </a-button>
           <a-button v-if="isShowExcel && btnEnableList.indexOf(3)>-1" icon="download" @click="handleExport">导出</a-button>
           <a-popover trigger="click" placement="right">
@@ -501,7 +501,7 @@
         </a-modal>
         <!-- 批量登记物流/快递弹窗 -->
         <a-modal
-          :title="'批量登记物流/快递 — 共 ' + selectedRowKeys.length + ' 条'"
+          :title="'批量登记物流/快递 — 共 ' + selectedUnauditIds.length + ' 条'"
           :visible="batchTrackingModalVisible"
           :confirmLoading="batchTrackingSaving"
           @ok="confirmBatchTracking"
@@ -703,7 +703,11 @@
     },
     computed: {
       selectedUnauditIds () {
-        return (this.selectionRows || []).filter(r => r && r.status === '0' && r.deleteFlag !== '1').map(r => r.id)
+        const keySet = new Set((this.selectedRowKeys || []).map(k => String(k)))
+        const rows = (this.dataSource || []).length > 0
+          ? (this.dataSource || []).filter(r => r && keySet.has(String(r.id)))
+          : (this.selectionRows || [])
+        return rows.filter(r => r && String(r.status) === '0' && r.deleteFlag !== '1').map(r => r.id)
       },
       localDepotList () {
         const list = this.depotList || []
@@ -773,16 +777,16 @@
       getAuditCheckboxProps (record) {
         return {
           props: {
-            disabled: record.deleteFlag === '1'
+            disabled: record.deleteFlag === '1' || String(record.status) === '1'
           }
         }
       },
       openBatchTrackingModal () {
-        if (!this.selectedRowKeys || this.selectedRowKeys.length === 0) {
-          this.$message.warning('请先勾选要登记物流的采购入库单！')
+        if (!this.selectedUnauditIds || this.selectedUnauditIds.length === 0) {
+          this.$message.warning('请先勾选未审核的采购入库单（已审核单据不可覆盖物流）！')
           return
         }
-        const first = (this.selectionRows && this.selectionRows[0]) || {}
+        const first = (this.selectionRows && this.selectionRows.find(r => r && String(r.status) === '0')) || {}
         this.batchTrackingForm = {
           deliveryMethod: first.deliveryMethod || first.linkDeliveryMethod || 'EXPRESS',
           expressCompany: first.expressCompany || first.linkExpressCompany || undefined,
@@ -791,16 +795,17 @@
         this.batchTrackingModalVisible = true
       },
       confirmBatchTracking () {
-        if (!this.selectedRowKeys || this.selectedRowKeys.length === 0) return
+        const targetIds = this.selectedUnauditIds
+        if (!targetIds || targetIds.length === 0) return
         this.batchTrackingSaving = true
         postAction('/depotHead/batchUpdateInTracking', {
-          ids: this.selectedRowKeys.join(','),
+          ids: targetIds.join(','),
           deliveryMethod: this.batchTrackingForm.deliveryMethod || 'EXPRESS',
           expressCompany: this.batchTrackingForm.deliveryMethod === 'SELF_DELIVERY' ? '' : (this.batchTrackingForm.expressCompany || ''),
           trackingNo: this.batchTrackingForm.deliveryMethod === 'SELF_DELIVERY' ? '' : (this.batchTrackingForm.trackingNo || '')
         }).then(res => {
           if (res && res.code === 200) {
-            this.$message.success(`已批量登记 ${this.selectedRowKeys.length} 条采购入库单的物流信息`)
+            this.$message.success(`已批量登记 ${targetIds.length} 条未审核采购入库单的物流信息`)
             this.batchTrackingModalVisible = false
             this.onClearSelected()
             this.loadData()

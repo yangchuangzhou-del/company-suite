@@ -20,7 +20,7 @@ import threading
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
-from backend.erp_bom import _erp_db, _clean_str
+from backend.erp_bom import _erp_db, _clean_str, _is_exclusive_fee_only
 
 _v2_init_lock = threading.Lock()
 _v2_initialized = False
@@ -570,6 +570,39 @@ def ensure_v2_domain_schema_and_menu(force: bool = False) -> None:
                             break
                         idx += 1
 
+                # 幂等补充 erp_purchase_apply_item 最小采购包装快照字段（pack_qty / pack_unit / pack_count / net_shortage_qty）
+                for col_name, col_def in (
+                    ("pack_qty", "DECIMAL(18,4) NOT NULL DEFAULT 1.0000 COMMENT '最小采购包装量(MPQ)'"),
+                    ("pack_unit", "VARCHAR(32) NOT NULL DEFAULT '个' COMMENT '采购包装单位'"),
+                    ("pack_count", "INT(11) NOT NULL DEFAULT 0 COMMENT '请购包装件数'"),
+                    ("net_shortage_qty", "DECIMAL(18,4) NOT NULL DEFAULT 0.0000 COMMENT '原净缺口数量'"),
+                ):
+                    cur.execute(
+                        """
+                        SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS
+                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'erp_purchase_apply_item' AND COLUMN_NAME = %s
+                        """,
+                        (col_name,),
+                    )
+                    if int((cur.fetchone() or {}).get("cnt") or 0) == 0:
+                        cur.execute(f"ALTER TABLE `erp_purchase_apply_item` ADD COLUMN `{col_name}` {col_def}")
+
+                # 幂等补充 erp_outsource_order.paid_process_fee（区分应付加工费 total_process_fee 与累计已付 paid_process_fee）
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'erp_outsource_order' AND COLUMN_NAME = 'paid_process_fee'
+                    """
+                )
+                if int((cur.fetchone() or {}).get("cnt") or 0) == 0:
+                    cur.execute(
+                        """
+                        ALTER TABLE `erp_outsource_order`
+                        ADD COLUMN `paid_process_fee` DECIMAL(18,6) NOT NULL DEFAULT 0.000000
+                        COMMENT '累计已付加工费(元)' AFTER `total_process_fee`
+                        """
+                    )
+
                 # 幂等预置标准「库区」字典（jsh_platform_config.depot_zone_list）
                 cur.execute("SELECT COUNT(*) AS cnt FROM jsh_platform_config WHERE platform_key = 'depot_zone_list'")
                 if int((cur.fetchone() or {}).get("cnt") or 0) == 0:
@@ -1041,9 +1074,9 @@ def _ensure_v2_menus_in_tx(cur) -> None:
             )
             new_ids.append(int(cur.lastrowid))
 
-    # 自动赋权给所有 RoleFunctions 记录（避免新菜单管理员看不到）
+    # 仅自动赋权给管理员角色（key_id in ('1','10')），严禁越权污染自定义岗位角色
     if new_ids:
-        cur.execute("SELECT id, value FROM jsh_user_business WHERE type = 'RoleFunctions' AND IFNULL(delete_flag,'0')!='1'")
+        cur.execute("SELECT id, value FROM jsh_user_business WHERE type = 'RoleFunctions' AND key_id IN ('1', '10') AND IFNULL(delete_flag,'0')!='1'")
         for rb in cur.fetchall() or []:
             val = str(rb.get("value") or "")
             changed = False
@@ -1326,6 +1359,21 @@ def create_partial_receive_batch(
                     raise ValueError(f"禁止超收：物料ID={mat_id} 剩余待收 {pending_qty}，本次提交 {recv_qty}")
 
                 u_price = _to_float(po_item.get("unit_price"), 0.0)
+                shelf_pos = _clean_str(req.get("shelf_position"))[:64]
+                if shelf_pos:
+                    cur.execute(
+                        """
+                        SELECT id FROM erp_depot_location
+                        WHERE tenant_id = %s AND depot_id = %s AND location_code = %s AND enabled = 1 AND is_valid = 0
+                        LIMIT 1
+                        """,
+                        (tenant_id, target_depot_id, shelf_pos),
+                    )
+                    if not cur.fetchone():
+                        raise ValueError(f"上架货架位「{shelf_pos}」在所选仓库中不存在或已停用")
+                item_rmk = _clean_str(req.get("remark")) or remark
+                if shelf_pos and f"[货架:{shelf_pos}]" not in item_rmk:
+                    item_rmk = f"{item_rmk} [货架:{shelf_pos}]".strip()[:200]
                 voucher_items.append(
                     {
                         "material_id": mat_id,
@@ -1335,16 +1383,10 @@ def create_partial_receive_batch(
                         "qty": recv_qty,
                         "unit_price": u_price,
                         "all_price": round(recv_qty * u_price, 6),
-                        "remark": _clean_str(req.get("remark")) or remark,
+                        "remark": item_rmk,
+                        "_shelf_pos": shelf_pos,
                     }
                 )
-                # 若本次收货填写了仓位货架，顺手同步落位到物料主档，实现入库即上架定位
-                shelf_pos = _clean_str(req.get("shelf_position"))
-                if shelf_pos:
-                    cur.execute(
-                        "UPDATE jsh_material SET position = %s WHERE id = %s AND tenant_id = %s",
-                        (shelf_pos[:64], mat_id, tenant_id),
-                    )
 
             if not voucher_items:
                 raise ValueError("本次收货数量均大于 0 的明细为空")
@@ -1366,6 +1408,51 @@ def create_partial_receive_batch(
                 express_company=express_company,
                 tracking_no=tracking_no,
             )
+
+            # 多次分批入库支持落入不同货架：累计写入 erp_material_location_stock，并将全部占用货架逗号拼接回写 jsh_material.position
+            if auto_approve:
+                touched_shelf_mids = set()
+                for vi in voucher_items:
+                    sp = _clean_str(vi.get("_shelf_pos"))
+                    if not sp:
+                        continue
+                    mid = int(vi["material_id"])
+                    me_id = int(vi.get("material_extend_id") or 0)
+                    bc = ""
+                    if me_id:
+                        cur.execute("SELECT bar_code FROM jsh_material_extend WHERE id = %s LIMIT 1", (me_id,))
+                        me_r = cur.fetchone()
+                        bc = _clean_str(me_r.get("bar_code")) if me_r else ""
+                    cur.execute(
+                        """
+                        INSERT INTO erp_material_location_stock
+                          (tenant_id, depot_id, material_id, material_extend_id, bar_code, location_code, qty, create_user, update_user, is_valid)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 0)
+                        ON DUPLICATE KEY UPDATE
+                          qty = qty + VALUES(qty),
+                          bar_code = IF(VALUES(bar_code) != '', VALUES(bar_code), bar_code),
+                          update_user = VALUES(update_user),
+                          is_valid = 0
+                        """,
+                        (tenant_id, target_depot_id, mid, me_id, bc[:64], sp, float(vi["qty"]), username[:64], username[:64]),
+                    )
+                    touched_shelf_mids.add(mid)
+                for mid in touched_shelf_mids:
+                    cur.execute(
+                        """
+                        SELECT location_code FROM erp_material_location_stock
+                        WHERE tenant_id = %s AND material_id = %s AND is_valid = 0 AND qty > 0
+                        GROUP BY location_code
+                        ORDER BY MIN(id) ASC
+                        """,
+                        (tenant_id, mid),
+                    )
+                    locs = [str(r["location_code"]).strip() for r in (cur.fetchall() or []) if str(r.get("location_code") or "").strip()]
+                    if locs:
+                        cur.execute(
+                            "UPDATE jsh_material SET position = %s WHERE id = %s AND tenant_id = %s",
+                            (",".join(locs)[:250], mid, tenant_id),
+                        )
 
             # 同步更新采购订单累计入库数量与执行状态（4=部分入库, 2=已入库）
             if auto_approve:
@@ -1452,8 +1539,42 @@ def create_quality_inspection(tenant_id: int, username: str, payload: Dict[str, 
     if inspect_qty <= 0:
         raise ValueError("送检数量必须大于 0")
 
+    source_bill_no = _clean_str(payload.get("source_bill_no"))[:64]
+    source_bill_type = _clean_str(payload.get("source_bill_type") or "MANUAL")[:32]
+
     with _erp_db() as conn:
         with conn.cursor() as cur:
+            # 校验来源单号必须真实存在（防止虚构单号与收货单脱钩）
+            if source_bill_no:
+                if qc_type == "IQC":
+                    cur.execute(
+                        """
+                        SELECT id, number, status FROM jsh_depot_head
+                        WHERE tenant_id = %s AND number = %s AND IFNULL(delete_flag,'0') != '1'
+                        LIMIT 1
+                        """,
+                        (tenant_id, source_bill_no),
+                    )
+                    if not cur.fetchone():
+                        cur.execute(
+                            "SELECT id FROM erp_purchase_order WHERE tenant_id = %s AND po_no = %s AND is_valid = 0 LIMIT 1",
+                            (tenant_id, source_bill_no),
+                        )
+                        if not cur.fetchone():
+                            raise ValueError(f"来源单号「{source_bill_no}」不存在，请关联真实的采购收货单或采购订单")
+                else:
+                    cur.execute(
+                        "SELECT id FROM erp_outsource_order WHERE tenant_id = %s AND wo_no = %s AND is_valid = 0 LIMIT 1",
+                        (tenant_id, source_bill_no),
+                    )
+                    if not cur.fetchone():
+                        cur.execute(
+                            "SELECT id FROM jsh_depot_head WHERE tenant_id = %s AND number = %s AND IFNULL(delete_flag,'0') != '1' LIMIT 1",
+                            (tenant_id, source_bill_no),
+                        )
+                        if not cur.fetchone():
+                            raise ValueError(f"来源单号「{source_bill_no}」不存在")
+
             cur.execute("SELECT id, name, standard, model FROM jsh_material WHERE id = %s LIMIT 1", (int(material_id),))
             mat = cur.fetchone()
             if not mat:
@@ -1533,8 +1654,8 @@ def judge_quality_inspection(
         raise ValueError("合格数量与不合格数量不能为负数")
     if disposition not in ("ACCEPT", "CONCESSION", "REJECT", "REWORK"):
         raise ValueError("处置结论无效")
-    if unqualified_qty > 0 and not defect_reason:
-        raise ValueError("存在不合格品时必须填写不良原因")
+    if disposition == "REJECT" and qualified_qty > 0:
+        raise ValueError("整单拒收(REJECT)时合格数量必须为 0；若需接收合格品并退回不良品，请选择合格接收(ACCEPT)")
 
     with _erp_db() as conn:
         with conn.cursor() as cur:
@@ -1549,8 +1670,11 @@ def judge_quality_inspection(
                 raise ValueError("该质检单已完成处置入库，不可重复提交")
 
             inspect_qty = _to_float(qc.get("inspect_qty"), 0.0)
+            # 先校验数量守恒，再校验不良原因（避免误导性提示）
             if abs((qualified_qty + unqualified_qty) - inspect_qty) > 1e-4:
                 raise ValueError(f"数量不守恒：合格数({qualified_qty}) + 不合格数({unqualified_qty}) 必须等于送检数({inspect_qty})")
+            if unqualified_qty > 0 and not defect_reason:
+                raise ValueError("存在不合格品时必须填写不良原因")
 
             if unit_price <= 0:
                 cur.execute(
@@ -1566,37 +1690,107 @@ def judge_quality_inspection(
             result_in_no = _clean_str(qc.get("result_in_bill_no"))
             result_ret_no = _clean_str(qc.get("result_return_bill_no"))
             next_status = 1
+            src_no = _clean_str(qc.get("source_bill_no"))
 
             if execute_stock and depot_id:
                 in_qty = qualified_qty if disposition == "ACCEPT" else (inspect_qty if disposition == "CONCESSION" else 0.0)
-                if in_qty > 0 and not result_in_no:
-                    sub_type = "采购" if qc.get("qc_type") == "IQC" else "其它"
-                    prefix = "CGRK" if qc.get("qc_type") == "IQC" else "QTRK"
-                    _, result_in_no = _create_jsh_voucher_in_tx(
-                        cur=cur,
-                        tenant_id=tenant_id,
-                        user_id=user_id,
-                        bill_type="入库",
-                        sub_type=sub_type,
-                        prefix=prefix,
-                        organ_id=qc.get("supplier_id"),
-                        link_number=_clean_str(qc.get("source_bill_no")) or qc["qc_no"],
-                        link_apply="",
-                        remark=f"质检单 {qc['qc_no']} 判定入库（{disposition}）",
-                        items=[
-                            {
-                                "material_id": int(qc["material_id"]),
-                                "depot_id": int(depot_id),
-                                "qty": in_qty,
-                                "unit_price": unit_price,
-                            }
-                        ],
-                        auto_approve=True,
+                # 若 IQC 关联了既有的采购入库收货单（CGRK），直接基于原收货单放行/调整数量/驳回，避免重复入库与重复应付
+                linked_cgrk = None
+                if qc.get("qc_type") == "IQC" and src_no:
+                    cur.execute(
+                        """
+                        SELECT id, number, status, type, sub_type FROM jsh_depot_head
+                        WHERE tenant_id = %s AND number = %s AND type = '入库' AND sub_type = '采购'
+                          AND IFNULL(delete_flag,'0') != '1'
+                        LIMIT 1
+                        """,
+                        (tenant_id, src_no),
                     )
-                    next_status = 2
+                    linked_cgrk = cur.fetchone()
 
-                if unqualified_qty > 0 and disposition == "REJECT" and qc.get("qc_type") == "IQC" and not result_ret_no:
-                    # 生成未审核的采购退货单草稿供退回供应商（不直接扣库存因为未入库）
+                if linked_cgrk:
+                    cgrk_id = int(linked_cgrk["id"])
+                    cgrk_status = _clean_str(linked_cgrk.get("status") or "0")
+                    if cgrk_status == "0":
+                        if in_qty > 0 and not result_in_no:
+                            cur.execute(
+                                """
+                                SELECT id, unit_price, depot_id FROM jsh_depot_item
+                                WHERE header_id = %s AND material_id = %s AND IFNULL(delete_flag,'0') != '1'
+                                LIMIT 1
+                                """,
+                                (cgrk_id, int(qc["material_id"])),
+                            )
+                            di = cur.fetchone()
+                            eff_price = _to_float(di.get("unit_price"), unit_price) if di else unit_price
+                            eff_depot = int(di.get("depot_id") or depot_id) if di else int(depot_id)
+                            new_all_price = round(in_qty * eff_price, 6)
+                            if di:
+                                cur.execute(
+                                    """
+                                    UPDATE jsh_depot_item
+                                    SET oper_number = %s, basic_number = %s, all_price = %s, tax_last_money = %s, depot_id = %s
+                                    WHERE id = %s
+                                    """,
+                                    (in_qty, in_qty, new_all_price, new_all_price, eff_depot, int(di["id"])),
+                                )
+                            cur.execute(
+                                "SELECT COALESCE(SUM(ABS(all_price)), 0) AS tot FROM jsh_depot_item WHERE header_id = %s AND IFNULL(delete_flag,'0') != '1'",
+                                (cgrk_id,),
+                            )
+                            tot_abs = round(_to_float((cur.fetchone() or {}).get("tot"), new_all_price), 6)
+                            cur.execute(
+                                """
+                                UPDATE jsh_depot_head
+                                SET status = '1', total_price = %s, discount_last_money = %s,
+                                    remark = CONCAT(IFNULL(remark,''), %s)
+                                WHERE id = %s
+                                """,
+                                (-tot_abs, tot_abs, f" [IQC:{qc['qc_no']}合格{in_qty}]", cgrk_id),
+                            )
+                            _adjust_material_stock(cur, tenant_id, int(qc["material_id"]), eff_depot, in_qty)
+                            result_in_no = src_no
+                            next_status = 2
+                        elif in_qty <= 0:
+                            # 整单拒收：直接将原待检草稿收货单置为审核不通过(4)，防止后续被误审导致重复入库
+                            cur.execute(
+                                "UPDATE jsh_depot_head SET status = '4', audit_remark = %s WHERE id = %s",
+                                (f"IQC质检单 {qc['qc_no']} 拒收：{defect_reason}"[:500], cgrk_id),
+                            )
+                            next_status = 2
+                    elif cgrk_status in ("1", "2", "3"):
+                        # 原收货单已审核入库，不再重复创建入库单
+                        result_in_no = src_no
+                        next_status = 2
+                else:
+                    if in_qty > 0 and not result_in_no:
+                        sub_type = "采购" if qc.get("qc_type") == "IQC" else "其它"
+                        prefix = "CGRK" if qc.get("qc_type") == "IQC" else "QTRK"
+                        _, result_in_no = _create_jsh_voucher_in_tx(
+                            cur=cur,
+                            tenant_id=tenant_id,
+                            user_id=user_id,
+                            bill_type="入库",
+                            sub_type=sub_type,
+                            prefix=prefix,
+                            organ_id=qc.get("supplier_id"),
+                            link_number=src_no or qc["qc_no"],
+                            link_apply="",
+                            remark=f"质检单 {qc['qc_no']} 判定入库（{disposition}）",
+                            items=[
+                                {
+                                    "material_id": int(qc["material_id"]),
+                                    "depot_id": int(depot_id),
+                                    "qty": in_qty,
+                                    "unit_price": unit_price,
+                                }
+                            ],
+                            auto_approve=True,
+                        )
+                        next_status = 2
+
+                if unqualified_qty > 0 and qc.get("qc_type") == "IQC" and disposition in ("REJECT", "ACCEPT") and not result_ret_no:
+                    # 生成采购退货单草稿供退回供应商（不良品闭环追溯）
                     _, result_ret_no = _create_jsh_voucher_in_tx(
                         cur=cur,
                         tenant_id=tenant_id,
@@ -1605,9 +1799,9 @@ def judge_quality_inspection(
                         sub_type="采购退货",
                         prefix="CGTH",
                         organ_id=qc.get("supplier_id"),
-                        link_number=_clean_str(qc.get("source_bill_no")) or qc["qc_no"],
+                        link_number=src_no or qc["qc_no"],
                         link_apply="",
-                        remark=f"质检单 {qc['qc_no']} 拒收退货：{defect_reason}",
+                        remark=f"质检单 {qc['qc_no']} 不良品退货({disposition})：{defect_reason}",
                         items=[
                             {
                                 "material_id": int(qc["material_id"]),
@@ -1685,6 +1879,76 @@ def list_outsource_orders(tenant_id: int, status: str = "", q: str = "") -> List
             return [_serialize_row(r) for r in (cur.fetchall() or [])]
 
 
+def _get_factory_depot_stock_rows(cur, tenant_id: int, material_id: int) -> List[Dict[str, Any]]:
+    """查询物料在全部本厂非平台仓的实时库存明细（与生产计划 _get_live_erp_stock_map 口径完全一致）。"""
+    cur.execute(
+        """
+        SELECT d.id AS depot_id, d.name AS depot_name, COALESCE(d.depot_type, 'GENERAL') AS depot_type,
+               COALESCE(SUM(cs.current_number), 0) AS qty
+        FROM jsh_material_current_stock cs
+        JOIN jsh_depot d ON d.id = cs.depot_id AND IFNULL(d.delete_flag, '0') != '1' AND IFNULL(d.enabled, 1) = 1
+        WHERE cs.tenant_id = %s AND cs.material_id = %s AND IFNULL(cs.delete_flag, '0') != '1'
+          AND IFNULL(d.depot_type, '') != 'PLATFORM'
+          AND d.name NOT LIKE '%%速卖通%%' AND d.name != '贴片厂寄售仓'
+        GROUP BY d.id, d.name, d.depot_type
+        HAVING qty > 0
+        ORDER BY
+          CASE d.depot_type WHEN 'RAW' THEN 0 WHEN 'GENERAL' THEN 1 WHEN 'SEMI' THEN 2 ELSE 3 END,
+          d.id ASC
+        """,
+        (tenant_id, material_id),
+    )
+    return cur.fetchall() or []
+
+
+def _get_factory_stock_total(cur, tenant_id: int, material_id: int) -> float:
+    """本厂全部非平台仓合计实时库存（与新增生产计划仓库剩余数量保持完全一致）。"""
+    rows = _get_factory_depot_stock_rows(cur, tenant_id, material_id)
+    return round(sum(_to_float(r.get("qty"), 0.0) for r in rows), 4)
+
+
+def _get_material_mpq_map(cur, tenant_id: int, erp_material_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+    """查询 ERP 物料对应的最小包装量 (pack_qty, pack_unit)，优先取首选供应商同步后的物料主档 MPQ。"""
+    mids = list({int(x) for x in (erp_material_ids or []) if x})
+    if not mids:
+        return {}
+    ph = ",".join(["%s"] * len(mids))
+    out: Dict[int, Dict[str, Any]] = {}
+    try:
+        cur.execute(
+            f"""
+            SELECT erp_material_id, pack_qty, pack_unit
+            FROM cs_erp_bom_material
+            WHERE tenant_id = %s AND erp_material_id IN ({ph}) AND is_valid = 0
+            ORDER BY id DESC
+            """,
+            [tenant_id, *mids],
+        )
+        for r in cur.fetchall() or []:
+            emid = int(r["erp_material_id"])
+            if emid not in out:
+                out[emid] = {
+                    "pack_qty": max(1.0, _to_float(r.get("pack_qty"), 1.0)),
+                    "pack_unit": _clean_str(r.get("pack_unit") or "盘") or "盘",
+                }
+    except Exception:
+        pass
+    return out
+
+
+def _calc_pack_issue_qty(req_qty: float, pack_qty: float) -> Tuple[float, int]:
+    """按最小包装向上取整计算整包发料数量与包数 (suggested_qty, pack_count)。"""
+    need = max(0.0, float(req_qty or 0.0))
+    pq = max(1.0, float(pack_qty or 1.0))
+    if need <= 1e-9:
+        return 0.0, 0
+    if pq <= 1.0 + 1e-9:
+        q = float(math.ceil(need - 1e-9))
+        return q, int(q)
+    packs = int(math.ceil(need / pq - 1e-9))
+    return round(packs * pq, 4), packs
+
+
 def get_outsource_order_detail(tenant_id: int, wo_id: int) -> Dict[str, Any]:
     with _erp_db() as conn:
         with conn.cursor() as cur:
@@ -1695,7 +1959,6 @@ def get_outsource_order_detail(tenant_id: int, wo_id: int) -> Dict[str, Any]:
             wo = cur.fetchone()
             if not wo:
                 raise ValueError("委外加工单不存在")
-            raw_depot_id = _get_default_depot_id(cur, tenant_id, "RAW")
             cur.execute(
                 """
                 SELECT om.*, IFNULL(m.position, '') AS shelf_position
@@ -1706,10 +1969,22 @@ def get_outsource_order_detail(tenant_id: int, wo_id: int) -> Dict[str, Any]:
                 """,
                 (wo_id,),
             )
+            raw_mats = cur.fetchall() or []
+            mpq_map = _get_material_mpq_map(cur, tenant_id, [int(m["material_id"]) for m in raw_mats if m.get("material_id")])
             mats = []
-            for m in cur.fetchall() or []:
+            for m in raw_mats:
                 d = _serialize_row(m)
-                d["live_stock"] = _get_material_stock_in_depot(cur, tenant_id, int(m["material_id"]), raw_depot_id)
+                emid = int(m["material_id"])
+                d["live_stock"] = _get_factory_stock_total(cur, tenant_id, emid)
+                mpq = mpq_map.get(emid) or {"pack_qty": 1.0, "pack_unit": "盘"}
+                pq = max(1.0, float(mpq["pack_qty"]))
+                pu = mpq["pack_unit"]
+                req_q = _to_float(m.get("required_qty"), 0.0)
+                sug_q, packs = _calc_pack_issue_qty(req_q, pq)
+                d["pack_qty"] = pq
+                d["pack_unit"] = pu
+                d["pack_count"] = packs if pq > 1.0 + 1e-9 else 0
+                d["suggested_issue_qty"] = sug_q
                 mats.append(d)
     order_dict = _serialize_row(wo)
     return {**order_dict, "order": order_dict, "materials": mats}
@@ -1764,6 +2039,7 @@ def create_outsource_order(tenant_id: int, username: str, payload: Dict[str, Any
                 cur.execute(
                     """
                     SELECT bi.unit_qty, bi.loss_rate, bi.unit_price, bi.part_name, bi.spec, bi.unit,
+                           bi.lcsc_code, bi.mpn, bi.footprint,
                            bm.erp_material_id
                     FROM cs_erp_bom_item bi
                     LEFT JOIN cs_erp_bom_material bm ON bm.id = bi.master_material_id
@@ -1772,26 +2048,82 @@ def create_outsource_order(tenant_id: int, username: str, payload: Dict[str, Any
                     """,
                     (int(bom_id),),
                 )
+                unbound_parts: List[str] = []
                 for bi in cur.fetchall() or []:
+                    part_name = _clean_str(bi.get("part_name") or bi.get("spec"))
+                    spec = _clean_str(bi.get("spec"))
                     erp_mid = bi.get("erp_material_id")
+                    # 若未绑定或绑定到了已失效物料，按条码/名称自动匹配 ERP 原生主档
+                    if erp_mid:
+                        cur.execute(
+                            "SELECT id FROM jsh_material WHERE id = %s AND tenant_id = %s AND IFNULL(delete_flag,'0') != '1' LIMIT 1",
+                            (int(erp_mid), tenant_id),
+                        )
+                        if not cur.fetchone():
+                            erp_mid = None
                     if not erp_mid:
+                        codes = [c for c in dict.fromkeys([_clean_str(bi.get("lcsc_code")), _clean_str(bi.get("mpn"))]) if c]
+                        if codes:
+                            ph = ",".join(["%s"] * len(codes))
+                            cur.execute(
+                                f"""
+                                SELECT me.material_id FROM jsh_material_extend me
+                                JOIN jsh_material m ON m.id = me.material_id
+                                WHERE me.tenant_id = %s AND me.bar_code IN ({ph})
+                                  AND IFNULL(me.delete_Flag,'0') != '1' AND IFNULL(m.delete_flag,'0') != '1'
+                                ORDER BY CASE WHEN IFNULL(m.remark,'') != 'BOM物料中心自动同步' THEN 0 ELSE 1 END, m.id ASC
+                                LIMIT 1
+                                """,
+                                [tenant_id, *codes],
+                            )
+                            r_c = cur.fetchone()
+                            if r_c and r_c.get("material_id"):
+                                erp_mid = int(r_c["material_id"])
+                    if not erp_mid and part_name:
+                        cur.execute(
+                            """
+                            SELECT m.id FROM jsh_material m
+                            WHERE m.tenant_id = %s AND m.name = %s AND IFNULL(m.delete_flag,'0') != '1'
+                            ORDER BY
+                              CASE WHEN IFNULL(m.remark,'') != 'BOM物料中心自动同步' THEN 0 ELSE 1 END,
+                              CASE WHEN (%s != '' AND (m.standard = %s OR %s LIKE CONCAT(m.standard, '%%') OR m.standard LIKE CONCAT(%s, '%%'))) THEN 0 ELSE 1 END,
+                              m.id ASC
+                            LIMIT 1
+                            """,
+                            (tenant_id, part_name, spec, spec, spec, spec),
+                        )
+                        r_n = cur.fetchone()
+                        if r_n and r_n.get("id"):
+                            erp_mid = int(r_n["id"])
+                    if not erp_mid:
+                        # 纯人工/加工费项无需发实物原料；实物原料未关联则强提示阻断，绝不静默漏料
+                        if _is_exclusive_fee_only(part_name, spec):
+                            continue
+                        unbound_parts.append(part_name or spec or "未命名物料")
                         continue
                     u_qty = _to_float(bi.get("unit_qty"), 0.0)
                     loss = _to_float(bi.get("loss_rate"), 0.0)
-                    req_qty = math.ceil(u_qty * plan_qty * (1.0 + loss / 100.0))
-                    if req_qty <= 0:
+                    raw_req = round(u_qty * plan_qty * (1.0 + loss / 100.0), 4)
+                    if raw_req <= 0:
                         continue
+                    # 损耗尾数小于 0.05 且已有整数基数时不虚高进位（例如 10.002 -> 10，10.2 -> 11）
+                    if raw_req - math.floor(raw_req) < 0.05 and math.floor(raw_req) >= 1:
+                        req_qty = float(math.floor(raw_req))
+                    else:
+                        req_qty = float(math.ceil(raw_req - 1e-9))
                     mat_rows_to_insert.append(
                         {
                             "material_id": int(erp_mid),
-                            "material_name": _clean_str(bi.get("part_name") or bi.get("spec"))[:200],
-                            "material_spec": _clean_str(bi.get("spec"))[:200],
+                            "material_name": part_name[:200],
+                            "material_spec": spec[:200],
                             "unit": _clean_str(bi.get("unit") or "PCS")[:32],
                             "unit_qty": u_qty,
                             "required_qty": float(req_qty),
                             "unit_price": _to_float(bi.get("unit_price"), 0.0),
                         }
                     )
+                if unbound_parts:
+                    raise ValueError("以下 BOM 原料尚未关联 ERP 物料主档，禁止创建委外单：" + "、".join(unbound_parts[:5]))
             elif payload.get("materials"):
                 for m in payload["materials"]:
                     mid = int(m["material_id"])
@@ -1864,8 +2196,39 @@ def create_outsource_order(tenant_id: int, username: str, payload: Dict[str, Any
     return get_outsource_order_detail(tenant_id, wo_id)
 
 
-def issue_outsource_materials(tenant_id: int, user_id: int, username: str, wo_id: int, raw_depot_id: Optional[int] = None) -> Dict[str, Any]:
-    """委外加工单一键发料出库：校验原材料仓库存充足 -> 生成其它出库单(QTCK) -> 扣减原材料仓库存 -> 推进状态为 ISSUED。"""
+def issue_outsource_materials(
+    tenant_id: int,
+    user_id: int,
+    username: str,
+    wo_id: int,
+    raw_depot_id: Optional[int] = None,
+    auto_approve: bool = True,
+    issue_mode: str = "PACK",
+    item_quantities: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """委外加工单发料：支持按最小包装整包发料(PACK)或按BOM理论数量发料(EXACT)及逐行手工微调；校验全厂库存充足 -> 生成其它出库单(QTCK)。"""
+    mode = _clean_str(issue_mode or "PACK").upper()
+    if mode not in ("PACK", "EXACT"):
+        mode = "PACK"
+    override_map: Dict[int, float] = {}
+    if isinstance(item_quantities, dict):
+        for k, v in item_quantities.items():
+            try:
+                qv = _to_float(v, 0.0)
+                if qv > 0:
+                    override_map[int(k)] = round(qv, 4)
+            except Exception:
+                pass
+    elif isinstance(item_quantities, list):
+        for row in item_quantities:
+            if isinstance(row, dict) and row.get("id") is not None:
+                try:
+                    qv = _to_float(row.get("issue_qty"), 0.0)
+                    if qv > 0:
+                        override_map[int(row["id"])] = round(qv, 4)
+                except Exception:
+                    pass
+
     with _erp_db() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -1878,9 +2241,7 @@ def issue_outsource_materials(tenant_id: int, user_id: int, username: str, wo_id
             if wo.get("status") != "DRAFT":
                 raise ValueError("当前状态不允许重复发料")
 
-            raw_depot_id = int(raw_depot_id) if raw_depot_id else _get_default_depot_id(cur, tenant_id, "RAW")
-            if not raw_depot_id:
-                raise ValueError("未配置发料原材料仓")
+            explicit_depot_id = int(raw_depot_id) if raw_depot_id else None
 
             cur.execute(
                 """
@@ -1896,30 +2257,78 @@ def issue_outsource_materials(tenant_id: int, user_id: int, username: str, wo_id
             if not mats:
                 raise ValueError("委外加工单没有可发料的原料明细")
 
-            # 先全量预校验库存，确保原子性，不出现部分扣减
+            mpq_map = _get_material_mpq_map(cur, tenant_id, [int(m["material_id"]) for m in mats if m.get("material_id")])
+
+            # 先全量预校验库存，确保原子性，不出现部分扣减（未指定单一仓库时按本厂非平台仓自动分配扣库，与生产计划口径一致）
             shortages: List[str] = []
             voucher_items: List[Dict[str, Any]] = []
+            issued_qty_by_row: Dict[int, float] = {}
             for m in mats:
+                om_id = int(m["id"])
                 mid = int(m["material_id"])
                 req_qty = _to_float(m.get("required_qty"), 0.0)
                 if req_qty <= 0:
                     continue
-                live_stock = _get_material_stock_in_depot(cur, tenant_id, mid, raw_depot_id)
-                if live_stock + 1e-6 < req_qty:
-                    shortages.append(f"{m.get('material_name') or mid}(需{req_qty}, 存{live_stock})")
-                voucher_items.append(
-                    {
-                        "material_id": mid,
-                        "depot_id": raw_depot_id,
-                        "unit": m.get("unit") or "PCS",
-                        "qty": req_qty,
-                        "unit_price": _to_float(m.get("unit_price"), 0.0),
-                        "remark": f"委外加工 {wo['wo_no']} 发料",
-                    }
-                )
+                mpq = mpq_map.get(mid) or {"pack_qty": 1.0, "pack_unit": "盘"}
+                pq = max(1.0, float(mpq["pack_qty"]))
+                pu = mpq["pack_unit"]
+                if om_id in override_map:
+                    issue_qty = override_map[om_id]
+                elif mode == "PACK" and pq > 1.0 + 1e-9:
+                    issue_qty, _ = _calc_pack_issue_qty(req_qty, pq)
+                else:
+                    issue_qty = req_qty
+                issued_qty_by_row[om_id] = issue_qty
+
+                item_remark = f"委外加工 {wo['wo_no']} 发料"
+                if pq > 1.0 + 1e-9 and abs(issue_qty - req_qty) > 1e-6:
+                    packs_label = round(issue_qty / pq, 2)
+                    packs_str = str(int(packs_label)) if abs(packs_label - int(packs_label)) < 1e-6 else f"{packs_label:g}"
+                    item_remark = f"委外加工 {wo['wo_no']} 整包发料({packs_str}{pu}×{pq:g}{m.get('unit') or 'PCS'}, 理论需{req_qty:g})"
+
+                if explicit_depot_id:
+                    live_stock = _get_material_stock_in_depot(cur, tenant_id, mid, explicit_depot_id)
+                    if live_stock + 1e-6 < issue_qty:
+                        shortages.append(f"{m.get('material_name') or mid}(实发{issue_qty:g}, 存{live_stock:g})")
+                    else:
+                        voucher_items.append(
+                            {
+                                "material_id": mid,
+                                "depot_id": explicit_depot_id,
+                                "unit": m.get("unit") or "PCS",
+                                "qty": issue_qty,
+                                "unit_price": _to_float(m.get("unit_price"), 0.0),
+                                "remark": item_remark,
+                            }
+                        )
+                else:
+                    depot_rows = _get_factory_depot_stock_rows(cur, tenant_id, mid)
+                    live_stock = round(sum(_to_float(r.get("qty"), 0.0) for r in depot_rows), 4)
+                    if live_stock + 1e-6 < issue_qty:
+                        shortages.append(f"{m.get('material_name') or mid}(实发{issue_qty:g}, 存{live_stock:g})")
+                    else:
+                        need_left = issue_qty
+                        for dr in depot_rows:
+                            if need_left <= 1e-6:
+                                break
+                            avail = _to_float(dr.get("qty"), 0.0)
+                            take = round(min(need_left, avail), 4)
+                            if take > 0:
+                                voucher_items.append(
+                                    {
+                                        "material_id": mid,
+                                        "depot_id": int(dr["depot_id"]),
+                                        "unit": m.get("unit") or "PCS",
+                                        "qty": take,
+                                        "unit_price": _to_float(m.get("unit_price"), 0.0),
+                                        "remark": item_remark,
+                                    }
+                                )
+                                need_left = round(need_left - take, 4)
             if shortages:
                 raise ValueError("原材料仓库存不足，禁止发料：" + "；".join(shortages[:5]))
 
+            mode_tag = "整包发料" if mode == "PACK" else "按需发料"
             _, issue_bill_no = _create_jsh_voucher_in_tx(
                 cur=cur,
                 tenant_id=tenant_id,
@@ -1930,14 +2339,16 @@ def issue_outsource_materials(tenant_id: int, user_id: int, username: str, wo_id
                 organ_id=wo.get("vendor_id"),
                 link_number=wo["wo_no"],
                 link_apply="",
-                remark=f"委外加工单 {wo['wo_no']} 发料出库至 {wo.get('vendor_name') or '加工厂'}",
+                remark=f"委外加工单 {wo['wo_no']} {mode_tag}出库至 {wo.get('vendor_name') or '加工厂'}",
                 items=voucher_items,
-                auto_approve=True,
+                auto_approve=bool(auto_approve),
             )
             for m in mats:
+                om_id = int(m["id"])
+                actual_q = issued_qty_by_row.get(om_id, _to_float(m.get("required_qty"), 0.0))
                 cur.execute(
-                    "UPDATE erp_outsource_material SET issued_qty = required_qty, update_user = %s WHERE id = %s",
-                    (username[:64], int(m["id"])),
+                    "UPDATE erp_outsource_material SET issued_qty = %s, update_user = %s WHERE id = %s",
+                    (actual_q, username[:64], om_id),
                 )
             cur.execute(
                 "UPDATE erp_outsource_order SET status = 'ISSUED', issue_bill_no = %s, update_user = %s WHERE id = %s",
@@ -2626,6 +3037,9 @@ def record_multi_shelf_putaway(
     updated = 0
     with _erp_db() as conn:
         with conn.cursor() as cur:
+            # 1. 先校验所有目标货架位必须真实存在且处于启用状态，并按物料聚合增量校验不超过该仓库实时库存
+            parsed_allocs: List[Tuple[int, int, str, str, float]] = []
+            delta_by_mid: Dict[int, float] = {}
             for al in allocations:
                 mid = int(al.get("material_id") or 0)
                 bc = _clean_str(al.get("bar_code"))
@@ -2643,6 +3057,16 @@ def record_multi_shelf_putaway(
                 me_id = int(al.get("material_extend_id") or 0)
                 if not mid or not loc or qty <= 0:
                     continue
+                cur.execute(
+                    """
+                    SELECT id FROM erp_depot_location
+                    WHERE tenant_id = %s AND depot_id = %s AND location_code = %s AND enabled = 1 AND is_valid = 0
+                    LIMIT 1
+                    """,
+                    (tenant_id, int(depot_id), loc),
+                )
+                if not cur.fetchone():
+                    raise ValueError(f"货架位「{loc}」在当前仓库中不存在或已停用，禁止上架")
                 if not me_id and bc:
                     cur.execute(
                         "SELECT id FROM jsh_material_extend WHERE tenant_id=%s AND material_id=%s AND bar_code=%s AND IFNULL(delete_flag,'0')!='1' LIMIT 1",
@@ -2651,6 +3075,26 @@ def record_multi_shelf_putaway(
                     me_r2 = cur.fetchone()
                     if me_r2:
                         me_id = int(me_r2["id"])
+                parsed_allocs.append((mid, me_id, bc, loc, qty))
+                delta_by_mid[mid] = round(delta_by_mid.get(mid, 0.0) + qty, 4)
+
+            for mid, add_qty in delta_by_mid.items():
+                live_stock = _get_material_stock_in_depot(cur, tenant_id, mid, int(depot_id))
+                cur.execute(
+                    """
+                    SELECT COALESCE(SUM(qty), 0) AS shelf_sum
+                    FROM erp_material_location_stock
+                    WHERE tenant_id = %s AND depot_id = %s AND material_id = %s AND is_valid = 0
+                    """,
+                    (tenant_id, int(depot_id), mid),
+                )
+                existing_shelf = _to_float((cur.fetchone() or {}).get("shelf_sum"), 0.0)
+                if existing_shelf + add_qty > live_stock + 1e-4:
+                    raise ValueError(
+                        f"上架数量超限：物料(ID={mid})当前仓库库存 {live_stock}，已上架 {existing_shelf}，本次上架 {add_qty} 超过可上架余量 {max(0.0, round(live_stock - existing_shelf, 4))}"
+                    )
+
+            for mid, me_id, bc, loc, qty in parsed_allocs:
                 cur.execute(
                     """
                     INSERT INTO erp_material_location_stock

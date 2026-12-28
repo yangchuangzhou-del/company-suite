@@ -1,9 +1,11 @@
 import hashlib
+import json
+import subprocess
 import sys
 import time as _time
 from collections import defaultdict, deque
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Request as FastApiRequest, UploadFile
@@ -142,6 +144,138 @@ app.add_middleware(
 
 _IP_RATE_BUCKETS: dict = defaultdict(deque)
 _BLOCKED_PROBE_EXTS = (".py", ".pyc", ".pyd", ".map", ".sql", ".env", ".yml", ".yaml", ".properties", ".bak", ".lic")
+_ROLE_PERM_CACHE: dict = {}
+_ROLE_PERM_TTL = 15.0
+_APP_VERSION_CACHE: Optional[str] = None
+DB_SCHEMA_VERSION = "v2.2026.12.27"
+
+
+def _resolve_app_version() -> str:
+    global _APP_VERSION_CACHE
+    if _APP_VERSION_CACHE is not None:
+        return _APP_VERSION_CACHE
+    try:
+        bp = RESOURCE_DIR / "build_profile.json"
+        if bp.exists():
+            data = json.loads(bp.read_text(encoding="utf-8"))
+            v = str(data.get("app_version") or data.get("git_version") or "").strip()
+            if v:
+                _APP_VERSION_CACHE = v
+                return v
+    except Exception:
+        pass
+    try:
+        res = subprocess.run(
+            ["git", "describe", "--tags", "--always", "--dirty"],
+            cwd=str(RESOURCE_DIR),
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        v = (res.stdout or "").strip()
+        if res.returncode == 0 and v:
+            _APP_VERSION_CACHE = v
+            return v
+    except Exception:
+        pass
+    _APP_VERSION_CACHE = "2.0.0"
+    return _APP_VERSION_CACHE
+
+
+def _get_user_menu_numbers(tenant_id: int, user_id: int) -> Tuple[bool, set]:
+    """查询用户在 jsh_erp 中的角色菜单编号集合；返回 (is_admin, menu_numbers)。"""
+    cache_key = (int(tenant_id), int(user_id))
+    now = _time.time()
+    cached = _ROLE_PERM_CACHE.get(cache_key)
+    if cached and now - cached[0] < _ROLE_PERM_TTL:
+        return cached[1], cached[2]
+
+    if int(user_id) == int(tenant_id):
+        _ROLE_PERM_CACHE[cache_key] = (now, True, set())
+        return True, set()
+
+    is_admin = False
+    nums: set = set()
+    try:
+        from backend.erp_bom import _erp_db
+        with _erp_db() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT isystem, ismanager FROM jsh_user WHERE id = %s AND IFNULL(delete_flag,'0')!='1' LIMIT 1",
+                    (int(user_id),),
+                )
+                u = cur.fetchone() or {}
+                if int(u.get("isystem") or 0) == 1:
+                    is_admin = True
+                cur.execute(
+                    "SELECT value FROM jsh_user_business WHERE type = 'UserRole' AND key_id = %s AND IFNULL(delete_flag,'0')!='1' LIMIT 1",
+                    (str(user_id),),
+                )
+                ur = cur.fetchone()
+                role_ids = []
+                if ur and ur.get("value"):
+                    for part in str(ur["value"]).replace("[", "").replace("]", ",").split(","):
+                        if part.strip().isdigit():
+                            role_ids.append(int(part.strip()))
+                if 10 in role_ids or 1 in role_ids:
+                    is_admin = True
+                if not is_admin and role_ids:
+                    ph_r = ",".join(["%s"] * len(role_ids))
+                    cur.execute(
+                        f"SELECT value FROM jsh_user_business WHERE type = 'RoleFunctions' AND key_id IN ({ph_r}) AND IFNULL(delete_flag,'0')!='1'",
+                        [str(r) for r in role_ids],
+                    )
+                    func_ids = []
+                    for rf in cur.fetchall() or []:
+                        val = str(rf.get("value") or "")
+                        for p in val.replace("[", "").replace("]", ",").split(","):
+                            if p.strip().isdigit():
+                                func_ids.append(int(p.strip()))
+                    if func_ids:
+                        ph_f = ",".join(["%s"] * len(func_ids))
+                        cur.execute(
+                            f"SELECT number FROM jsh_function WHERE id IN ({ph_f}) AND IFNULL(delete_flag,'0')!='1'",
+                            func_ids,
+                        )
+                        for fn in cur.fetchall() or []:
+                            n = str(fn.get("number") or "").strip()
+                            if n:
+                                nums.add(n)
+    except Exception:
+        pass
+    _ROLE_PERM_CACHE[cache_key] = (now, is_admin, nums)
+    return is_admin, nums
+
+
+def _check_path_rbac(path: str, user_ctx: dict) -> Optional[str]:
+    """按 ERP 角色菜单权限校验网关敏感接口（财务 0704 / BOM与生产 0106）。"""
+    if not user_ctx:
+        return None
+    tenant_id = int(user_ctx.get("tenantId") or 63)
+    user_id = int(user_ctx.get("userId") or tenant_id)
+    is_admin, nums = _get_user_menu_numbers(tenant_id, user_id)
+    if is_admin:
+        return None
+
+    low = path.lower()
+    if low.startswith("/api/erp-v2/finance") or low.startswith("/jsherp-boot/account/list") or low.startswith("/jsherp-boot/accounthead"):
+        if not any(n.startswith("0704") for n in nums):
+            return "当前角色无财务管理访问权限"
+    elif low.startswith("/api/erp-bom") and low != "/api/erp-bom/template":
+        if low.startswith("/api/erp-bom/depots/") and low.endswith("/default"):
+            if not any(n.startswith("0801") for n in nums):
+                return "仅仓库管理员允许设置默认仓库"
+        elif not any(n.startswith("0106") for n in nums):
+            return "当前角色无BOM/生产管理访问权限"
+    elif (
+        low == "/api/erp-v2/materials/shelf-putaway"
+        or (low.startswith("/api/erp-v2/materials/") and low.endswith("/position"))
+        or (low.startswith("/api/erp-v2/purchase-orders/") and low.endswith("/partial-receive"))
+    ):
+        if not any(n.startswith("0801") for n in nums):
+            return "仅仓库管理员允许执行收货上架与货架维护操作"
+    return None
 
 
 class UnifiedSecurityMiddleware(BaseHTTPMiddleware):
@@ -228,6 +362,16 @@ class UnifiedSecurityMiddleware(BaseHTTPMiddleware):
             if not user_ctx:
                 return JSONResponse(status_code=401, content={"detail": "未登录或登录已过期", "code": 401})
             request.state.user = user_ctx
+            rbac_err = _check_path_rbac(path, user_ctx)
+            if rbac_err:
+                return JSONResponse(status_code=403, content={"detail": rbac_err, "code": 403})
+        elif AE_AUTH_REQUIRED and (low.startswith("/jsherp-boot/account/list") or low.startswith("/jsherp-boot/accounthead")) and request.method != "OPTIONS":
+            token = request.headers.get("X-Access-Token")
+            user_ctx = verify_erp_token(token) if token else None
+            if user_ctx:
+                rbac_err = _check_path_rbac(path, user_ctx)
+                if rbac_err:
+                    return JSONResponse(status_code=403, content={"detail": rbac_err, "code": 403})
 
         response = await call_next(request)
         if request.headers.get("access-control-request-private-network"):
@@ -586,6 +730,8 @@ def api_health():
     return {
         "status": "ok",
         "service": "company-suite",
+        "app_version": _resolve_app_version(),
+        "db_schema_version": DB_SCHEMA_VERSION,
         "mode": get_app_mode(),
         "env": APP_ENV,
         "env_prefix": ENV_PREFIX,
@@ -610,6 +756,19 @@ def api_system_plugins():
 
 @app.get("/api/license/status")
 def api_license_status():
+    if AE_LICENSE_MODE == "off" or not AE_PLUGIN_ACTIVE:
+        return {
+            "valid": True,
+            "status_code": "DEV_BYPASS",
+            "status_text": "开发/测试环境免授权模式",
+            "plan_name": "开发测试模式",
+            "edition": "dev",
+            "days_left": 999,
+            "max_shops": 999,
+            "used_shops": 0,
+            "remaining_shops": 999,
+            "license_mode": AE_LICENSE_MODE,
+        }
     return _with_shop_quota(safe_get_license_status())
 
 
@@ -1350,11 +1509,37 @@ async def api_v2_outsource_create(request: FastApiRequest):
 
 
 @app.post("/api/erp-v2/outsource-orders/{wo_id}/issue")
-def api_v2_outsource_issue(wo_id: int, request: FastApiRequest):
+async def api_v2_outsource_issue(wo_id: int, request: FastApiRequest):
     _ensure_v2_ready()
     tenant_id, user_id, username = _get_erp_actor(request)
+    raw_depot_id = None
+    auto_approve = True
+    issue_mode = "PACK"
+    item_quantities = None
     try:
-        return issue_outsource_materials(tenant_id=tenant_id, user_id=user_id, username=username, wo_id=wo_id)
+        body = await request.json()
+        if isinstance(body, dict):
+            if body.get("raw_depot_id"):
+                raw_depot_id = int(body["raw_depot_id"])
+            if "auto_approve" in body:
+                auto_approve = bool(body["auto_approve"])
+            if body.get("issue_mode"):
+                issue_mode = str(body["issue_mode"])
+            if body.get("item_quantities") is not None:
+                item_quantities = body["item_quantities"]
+    except Exception:
+        pass
+    try:
+        return issue_outsource_materials(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            username=username,
+            wo_id=wo_id,
+            raw_depot_id=raw_depot_id,
+            auto_approve=auto_approve,
+            issue_mode=issue_mode,
+            item_quantities=item_quantities,
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -1526,9 +1711,12 @@ async def api_v2_material_shelf_putaway(request: FastApiRequest):
     body = await request.json()
     depot_id = int(body.get("depot_id") or 0)
     allocations = body.get("allocations") or []
-    return record_multi_shelf_putaway(
-        tenant_id=tenant_id, username=username, depot_id=depot_id, allocations=allocations
-    )
+    try:
+        return record_multi_shelf_putaway(
+            tenant_id=tenant_id, username=username, depot_id=depot_id, allocations=allocations
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.get("/api/erp-v2/materials/{material_id}/stock-breakdown")
@@ -1990,6 +2178,7 @@ from backend.erp_v2_finance import (
     create_expense_or_income,
     audit_finance_voucher,
     invalidate_finance_voucher,
+    reverse_finance_voucher,
     list_in_out_items,
     create_in_out_item,
     delete_in_out_item,
@@ -2114,6 +2303,23 @@ async def api_v2_finance_voucher_audit(ah_id: int, request: FastApiRequest):
             ah_id=ah_id,
             status=str((body or {}).get("status") or ""),
             audit_remark=str((body or {}).get("auditRemark") or (body or {}).get("audit_remark") or ""),
+            allow_overdraft=bool((body or {}).get("allow_overdraft", False)),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/erp-v2/finance/vouchers/{ah_id}/reverse")
+async def api_v2_finance_voucher_reverse(ah_id: int, request: FastApiRequest):
+    _ensure_v2_ready()
+    tenant_id, user_id, _ = _get_erp_actor(request)
+    body = await request.json()
+    try:
+        return reverse_finance_voucher(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            ah_id=ah_id,
+            reason=str((body or {}).get("reason") or (body or {}).get("remark") or ""),
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

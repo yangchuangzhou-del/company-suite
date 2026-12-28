@@ -169,7 +169,7 @@
               <a-input-number v-model="formState.otherMoney" :min="0" :precision="2" size="small" style="width: 96px;" @change="onOtherMoneyChange" />
             </div>
             <div v-if="formState.deposit > 0" style="display:flex; align-items:center; gap:4px;">
-              <span class="field-inline">订单已预收订金：</span>
+              <span class="field-inline">订单预收订金：</span>
               <b style="color:#0284c7;">¥{{ Number(formState.deposit || 0).toFixed(2) }}</b>
             </div>
             <div style="display:flex; align-items:center; gap:6px;">
@@ -219,7 +219,7 @@
           <span>
             算式：货款 ¥{{ totalAmount.toFixed(2) }}
             <template v-if="Number(formState.otherMoney || 0) > 0"> + 其它费用 ¥{{ Number(formState.otherMoney || 0).toFixed(2) }}</template>
-            <template v-if="Number(formState.deposit || 0) > 0"> - 订单已预收订金 ¥{{ Number(formState.deposit || 0).toFixed(2) }}</template>
+            <template v-if="Number(formState.deposit || 0) > 0"> - 订单预收订金 ¥{{ Number(formState.deposit || 0).toFixed(2) }}</template>
             = 本次应收尾款 <b>¥{{ needReceive.toFixed(2) }}</b>
           </span>
           <span v-if="needReceive > 0" style="margin-left: 10px;">

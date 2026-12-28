@@ -11,15 +11,7 @@
             style="flex: 1; min-width: 180px;"
             @search="loadMaterials"
           />
-          <div style="display: flex; align-items: center; gap: 4px;">
-            <span style="font-size: 12px; color: #64748b; white-space: nowrap;">默认仓库:</span>
-            <a-select v-model="globalDefaultDepotId" size="small" style="width: 120px;" placeholder="选择仓库">
-              <a-select-option v-for="d in erpDepots" :key="d.id" :value="d.id">
-                {{ d.name }}{{ d.is_default ? ' (默认)' : '' }}
-              </a-select-option>
-            </a-select>
-            <a-button size="small" type="primary" ghost :loading="savingDefaultDepot" @click="saveGlobalDefaultDepot">设为默认</a-button>
-          </div>
+          <span style="font-size: 12px; color: #94a3b8;">仓库与货架由「仓库管理」统一维护</span>
         </div>
 
         <a-table
@@ -36,7 +28,12 @@
         >
           <div slot="specSlot" slot-scope="t, r">
             <div style="font-weight: 500; color: #1e293b;">{{ r.spec || r.part_name || '-' }}</div>
-            <div v-if="r.part_name && r.spec && r.part_name !== r.spec" style="font-size: 11px; color: #64748b;">{{ r.part_name }}</div>
+            <div style="font-size: 11px; color: #64748b;">
+              <span v-if="r.part_name && r.spec && r.part_name !== r.spec" style="margin-right: 6px;">{{ r.part_name }}</span>
+              <a-tag v-if="Number(r.pack_qty || 1) > 1" color="purple" style="font-size: 10px; line-height: 16px; margin-right: 0;">
+                {{ Number(r.pack_qty) }}{{ r.unit || 'PCS' }}/{{ r.pack_unit || '盘' }}
+              </a-tag>
+            </div>
           </div>
           <span slot="supSlot" slot-scope="t">
             <span v-if="t">{{ t }}</span>
@@ -68,7 +65,7 @@
         </template>
 
         <div v-if="activeDetail">
-          <!-- 统一精简信息卡片 -->
+          <!-- 统一精简信息卡片（严格DDD：只维护物料价格/供应商/最小采购包装，货架与库存只读展示） -->
           <div class="compact-card">
             <a-row :gutter="10">
               <a-col :md="5" :sm="12">
@@ -85,42 +82,37 @@
                   style="width: 100%;"
                 />
               </a-col>
-              <a-col :md="5" :sm="12">
-                <div class="mini-lbl">关联仓库</div>
-                <a-select v-model="metaForm.default_depot_id" size="small" style="width: 100%;" placeholder="选择仓库" @change="onMetaDepotChange">
-                  <a-select-option v-for="d in erpDepots" :key="d.id" :value="d.id">
-                    {{ d.name }}{{ d.is_default ? ' (默认)' : '' }}
-                  </a-select-option>
-                </a-select>
-              </a-col>
-              <a-col :md="5" :sm="12">
-                <div class="mini-lbl">仓位货架</div>
-                <a-select
-                  v-model="metaForm.shelf_position"
-                  size="small"
-                  showSearch
-                  allowClear
-                  optionFilterProp="children"
-                  placeholder="选择货架位"
-                  style="width: 100%;"
-                >
-                  <a-select-option v-for="loc in depotLocations" :key="loc.id" :value="loc.location_code">
-                    {{ loc.location_code }}{{ loc.zone ? (' (' + loc.zone + ')') : '' }}
-                  </a-select-option>
-                </a-select>
-              </a-col>
-              <a-col :md="3" :sm="12">
-                <div class="mini-lbl">单位</div>
+              <a-col :md="4" :sm="12">
+                <div class="mini-lbl">基本单位</div>
                 <a-input v-model="metaForm.unit" size="small" placeholder="PCS" />
+              </a-col>
+              <a-col :md="5" :sm="12">
+                <div class="mini-lbl">最小采购包装(MPQ)</div>
+                <a-input-number v-model="metaForm.pack_qty" :min="1" :precision="0" size="small" style="width: 100%;" placeholder="如 1000" />
+              </a-col>
+              <a-col :md="4" :sm="12">
+                <div class="mini-lbl">包装单位</div>
+                <a-select v-model="metaForm.pack_unit" size="small" style="width: 100%;">
+                  <a-select-option value="盘">盘</a-select-option>
+                  <a-select-option value="盒">盒</a-select-option>
+                  <a-select-option value="卷">卷</a-select-option>
+                  <a-select-option value="袋">袋</a-select-option>
+                  <a-select-option value="箱">箱</a-select-option>
+                  <a-select-option value="个">个</a-select-option>
+                </a-select>
               </a-col>
             </a-row>
 
             <div class="compact-footer">
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <span style="font-size: 13px; color: #334155;">
-                  实时库存：<b style="color: #1d4ed8; font-size: 15px;">{{ fmt(activeDetail.material.factory_stock, 0) }}</b> {{ activeDetail.material.unit || 'PCS' }}
+                  全厂库存：<b style="color: #1d4ed8; font-size: 15px;">{{ fmt(activeDetail.material.factory_stock, 0) }}</b> {{ activeDetail.material.unit || 'PCS' }}
                 </span>
-                <a-button size="small" @click="openStockModal">入库 / 盘点</a-button>
+                <span style="font-size: 12px; color: #64748b;">
+                  当前货架(只读)：
+                  <a-tag v-if="activeDetail.material.shelf_position" color="geekblue" style="margin: 0;">{{ activeDetail.material.shelf_position }}</a-tag>
+                  <span v-else style="color: #94a3b8;">未上架（由仓管维护）</span>
+                </span>
                 <a-button size="small" icon="printer" @click="printCurrentLabel">打印货架标签</a-button>
               </div>
               <a-button type="primary" size="small" icon="save" :loading="savingAll" @click="saveAllAndSync">
@@ -169,8 +161,28 @@
                     </a-select>
                   </a-col>
                   <a-col :md="4" :sm="12">
-                    <div class="mini-lbl">MOQ</div>
-                    <a-input-number v-model="quoteForm.moq" :min="1" :step="100" size="small" style="width: 100%;" />
+                    <div class="mini-lbl">最小包装(MPQ)</div>
+                    <a-input-number v-model="quoteForm.pack_qty" :min="1" :step="100" :precision="0" size="small" style="width: 100%;" placeholder="如1000" />
+                  </a-col>
+                </a-row>
+                <a-row :gutter="8" style="margin-top: 8px;">
+                  <a-col :md="6" :sm="12">
+                    <div class="mini-lbl">包装单位</div>
+                    <a-select v-model="quoteForm.pack_unit" size="small" style="width: 100%;">
+                      <a-select-option value="盘">盘</a-select-option>
+                      <a-select-option value="盒">盒</a-select-option>
+                      <a-select-option value="卷">卷</a-select-option>
+                      <a-select-option value="袋">袋</a-select-option>
+                      <a-select-option value="箱">箱</a-select-option>
+                      <a-select-option value="个">个</a-select-option>
+                    </a-select>
+                  </a-col>
+                  <a-col :md="6" :sm="12">
+                    <div class="mini-lbl">起订量(MOQ)</div>
+                    <a-input-number v-model="quoteForm.moq" :min="1" :step="100" :precision="0" size="small" style="width: 100%;" />
+                  </a-col>
+                  <a-col :md="12" :sm="24" style="display:flex; align-items:flex-end; padding-bottom:2px;">
+                    <span style="font-size:11px; color:#64748b;">不同供应商最小包装独立维护，设为首选后自动同步为生产计划请购口径</span>
                   </a-col>
                 </a-row>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
@@ -206,6 +218,14 @@
                     <div v-if="Number(r.prev_price || 0) > 0 && Number(r.price_change_pct || 0) !== 0" style="font-size: 11px;" :style="{ color: Number(r.price_change_pct) > 0 ? '#dc2626' : '#15803d' }">
                       {{ Number(r.price_change_pct) > 0 ? '↑+' : '↓' }}{{ r.price_change_pct }}%
                     </div>
+                  </template>
+                </a-table-column>
+                <a-table-column title="最小包装(MPQ)" width="120" align="center">
+                  <template slot-scope="t, r">
+                    <a-tag v-if="Number(r.pack_qty || 1) > 1" color="purple" style="margin: 0; font-size: 11px;">
+                      {{ Number(r.pack_qty) }}/{{ r.pack_unit || '盘' }}
+                    </a-tag>
+                    <span v-else style="color: #94a3b8; font-size: 12px;">1/{{ activeDetail.material.unit || 'PCS' }}</span>
                   </template>
                 </a-table-column>
                 <a-table-column title="更新时间" dataIndex="update_time" width="135" />
@@ -426,11 +446,10 @@ export default {
           this.origStdPrice = Number(mat.std_price || 0)
           this.metaForm = {
             unit: mat.unit || 'PCS',
-            default_supplier: mat.default_supplier || '',
-            default_depot_id: mat.default_depot_id || this.globalDefaultDepotId,
-            shelf_position: mat.shelf_position || undefined
+            pack_qty: Math.max(1, Math.round(Number(mat.pack_qty || 1))),
+            pack_unit: mat.pack_unit || '盘',
+            default_supplier: mat.default_supplier || ''
           }
-          this.loadDepotLocations(this.metaForm.default_depot_id)
           this.loadStockLogs(matId)
         })
         .catch(e => this.$message.error(bomErrMsg(e, '加载详情失败')))
@@ -461,18 +480,10 @@ export default {
       try {
         await bomHttp.put('/api/erp-bom/master-materials/' + mid, {
           unit: this.metaForm.unit || 'PCS',
-          pack_unit: 'PCS',
-          pack_qty: 1,
-          default_supplier: this.metaForm.default_supplier || '',
-          default_depot_id: this.metaForm.default_depot_id || null
+          pack_unit: this.metaForm.pack_unit || '盘',
+          pack_qty: Math.max(1, Number(this.metaForm.pack_qty || 1)),
+          default_supplier: this.metaForm.default_supplier || ''
         })
-        const erpMid = this.activeDetail.material.erp_material_id
-        if (erpMid) {
-          await bomHttp.put('/api/erp-v2/materials/' + erpMid + '/position', {
-            shelf_position: (this.metaForm.shelf_position || '').trim(),
-            depot_id: this.metaForm.default_depot_id || null
-          })
-        }
         const newPrice = Number(this.editStdPrice || 0)
         const priceChanged = Math.abs(newPrice - Number(this.origStdPrice || 0)) > 1e-7
         if (priceChanged) {
@@ -544,6 +555,8 @@ export default {
         brand: '',
         supplier_name: '',
         moq: 1,
+        pack_qty: 1,
+        pack_unit: '盘',
         raw_price: 0,
         tax_included: true,
         tax_rate_pct: 13,
@@ -559,6 +572,8 @@ export default {
         brand: q.brand || '',
         supplier_name: q.supplier_name || '',
         moq: Number(q.moq || 1),
+        pack_qty: Math.max(1, Math.round(Number(q.pack_qty || 1))),
+        pack_unit: q.pack_unit || '盘',
         raw_price: Number(q.raw_price || 0),
         tax_included: Boolean(q.tax_included),
         tax_rate_pct: Number(q.tax_rate_pct || 13),
@@ -613,7 +628,9 @@ export default {
           this.editStdPrice = Number(mat.std_price || 0)
           this.origStdPrice = this.editStdPrice
           this.metaForm.default_supplier = mat.default_supplier || ''
-          this.$message.success('已设为默认供应商并同步核定单价')
+          this.metaForm.pack_qty = Math.max(1, Math.round(Number(mat.pack_qty || 1)))
+          this.metaForm.pack_unit = mat.pack_unit || '盘'
+          this.$message.success('已设为默认供应商并同步核定单价与最小采购包装')
           this.loadMaterials()
         })
         .catch(e => this.$message.error(bomErrMsg(e, '切换失败')))

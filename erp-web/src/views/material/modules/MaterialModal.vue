@@ -89,7 +89,7 @@
             <a-row class="form-row" :gutter="24">
               <a-col :md="6" :sm="24">
                 <a-form-item :labelCol="labelCol" :wrapperCol="wrapperCol" label="类型">
-                  <a-select placeholder="请选择类型" v-decorator="[ 'materialType', { initialValue: 'PRODUCT' } ]">
+                  <a-select placeholder="请选择类型" v-decorator="[ 'materialType', { initialValue: 'PRODUCT' } ]" @change="onMaterialTypeChange">
                     <a-select-option value="PRODUCT">成品</a-select-option>
                     <a-select-option value="MATERIAL">原材料</a-select-option>
                     <a-select-option value="SEMI">半成品</a-select-option>
@@ -625,10 +625,29 @@
       requestDepotTableData(url, params, tab) {
         tab.loading = true
         getAction(url, params).then(res => {
-          tab.dataSource = res.data || []
+          this._allDepotRows = res.data || []
+          this.applyDepotFilterByMaterialType()
         }).finally(() => {
           tab.loading = false
         })
+      },
+      onMaterialTypeChange(val) {
+        this.applyDepotFilterByMaterialType(val)
+      },
+      applyDepotFilterByMaterialType(explicitType) {
+        const all = this._allDepotRows || []
+        const mType = explicitType || (this.form ? this.form.getFieldValue('materialType') : null) || (this.model && this.model.materialType) || 'PRODUCT'
+        if (mType === 'PRODUCT') {
+          const finished = all.filter(d => {
+            const dt = String(d.depotType || d.depot_type || '').toUpperCase()
+            const nm = String(d.name || '')
+            if (dt) return dt === 'FINISHED' || dt === 'PLATFORM'
+            return nm.indexOf('成品') >= 0 || nm.indexOf('托管') >= 0
+          })
+          this.depotTable.dataSource = finished.length > 0 ? finished : all
+        } else {
+          this.depotTable.dataSource = all
+        }
       },
       close () {
         this.$emit('close')

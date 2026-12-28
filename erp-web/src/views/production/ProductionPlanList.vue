@@ -158,12 +158,16 @@
           <div class="s-v" style="color: #1890ff;">¥{{ fmt(previewSummary.unitCost, 4) }}</div>
         </div>
         <div class="sum-box" style="background: #f0fdf4; border-color: #bbf7d0;">
-          <div class="s-t">本次生产预估物料总成本</div>
+          <div class="s-t">本次生产理论料费成本</div>
           <div class="s-v" style="color: #15803d;">¥{{ fmt(previewSummary.totalCost, 2) }}</div>
+        </div>
+        <div class="sum-box" style="background: #eff6ff; border-color: #bfdbfe;">
+          <div class="s-t">本次整包请购预估资金（扣库存）</div>
+          <div class="s-v" style="color: #1d4ed8;">¥{{ fmt(previewSummary.netPurchaseCost, 2) }}</div>
         </div>
       </div>
 
-      <!-- 所需物料及价格实时预览表 -->
+      <!-- 所需物料及价格实时预览表（含最小采购包装 MPQ 整包计算） -->
       <a-spin :spinning="loadingBom">
         <a-table
           v-if="selectedBom"
@@ -172,17 +176,39 @@
           :rowKey="(r, i) => r.id || ('p_' + i)"
           size="small"
           bordered
-          :scroll="{ x: 1220, y: 400 }"
+          :scroll="{ x: 1480, y: 400 }"
           :pagination="false"
         >
           <span slot="scopeSlot" slot-scope="t">
             <a-tag :color="t === 'EXCLUSIVE' ? 'orange' : 'blue'">{{ t === 'EXCLUSIVE' ? '专属成本' : '通用物料' }}</a-tag>
+          </span>
+          <span slot="mpqSlot" slot-scope="t, r">
+            <a-tag v-if="Number(r.pack_qty || 1) > 1" color="purple" style="margin: 0;">
+              {{ Number(r.pack_qty) }}/{{ r.pack_unit || '盘' }}
+            </a-tag>
+            <span v-else style="color: #94a3b8;">1/{{ r.unit || 'PCS' }}</span>
           </span>
           <span slot="reqSlot" slot-scope="t"><b style="color: #1890ff;">{{ Math.ceil(Number(t || 0)) }}</b></span>
           <span slot="stockSlot" slot-scope="t, r">
             <b :style="{ color: Number(r.live_stock || 0) >= Number(r.calc_req_qty || 0) ? '#15803d' : '#dc2626' }">
               {{ Math.floor(Number(r.live_stock || 0)) }}
             </b>
+          </span>
+          <span slot="shortageSlot" slot-scope="t">
+            <b :style="{ color: Number(t || 0) > 0 ? '#dc2626' : '#94a3b8' }">{{ Number(t || 0) }}</b>
+          </span>
+          <span slot="buySlot" slot-scope="t, r">
+            <template v-if="Number(r.calc_buy_qty || 0) > 0">
+              <b style="color: #1d4ed8;">{{ r.calc_buy_qty }}</b>
+              <span v-if="Number(r.pack_qty || 1) > 1" style="font-size: 11px; color: #7c3aed; margin-left: 3px;">
+                ({{ r.calc_buy_packs }}{{ r.pack_unit || '盘' }})
+              </span>
+            </template>
+            <span v-else style="color: #94a3b8;">0</span>
+          </span>
+          <span slot="surplusSlot" slot-scope="t">
+            <span v-if="Number(t || 0) > 0" style="color: #0284c7; font-weight: 500;">+{{ t }}</span>
+            <span v-else style="color: #cbd5e1;">0</span>
           </span>
           <span slot="priceSlot" slot-scope="t">¥{{ fmt(t, 6) }}</span>
           <span slot="subSlot" slot-scope="t"><b style="color: #15803d;">¥{{ fmt(t, 2) }}</b></span>
@@ -193,10 +219,10 @@
       <div style="margin-top: 16px; display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;">
         <a-button @click="createVisible = false">取消</a-button>
         <a-button icon="file-add" :disabled="!selectedBom" :loading="submitting" @click="submitCreatePlan('FULL_REQ')">
-          确认并按所需总数量生成请购单 (¥{{ fmt(previewSummary.totalCost, 2) }})
+          按所需净需求整包生成请购单 (¥{{ fmt(previewSummary.fullBuyCost, 2) }})
         </a-button>
         <a-button type="primary" icon="check" :disabled="!selectedBom" :loading="submitting" @click="submitCreatePlan('NET_SHORTAGE')">
-          确认并合计仓库库存生成请购单 (¥{{ fmt(previewSummary.netPurchaseCost, 2) }})
+          按净缺口整包生成请购单（扣库存 ¥{{ fmt(previewSummary.netPurchaseCost, 2) }}）
         </a-button>
       </div>
     </a-drawer>
@@ -314,18 +340,19 @@ export default {
       ],
       matPreviewCols: [
         { title: '序号', key: 'seq', width: 50, align: 'center', customRender: (t, r, i) => i + 1 },
-        { title: '类型', dataIndex: 'item_scope', width: 88, align: 'center', scopedSlots: { customRender: 'scopeSlot' } },
-        { title: '名称', dataIndex: 'part_name', width: 110 },
-        { title: '规格', dataIndex: 'spec', width: 170 },
-        { title: '位号', dataIndex: 'designator', width: 105 },
-        { title: '封装', dataIndex: 'footprint', width: 95 },
-        { title: '供应商', dataIndex: 'source_channel', width: 120 },
-        { title: '单套用量', dataIndex: 'unit_qty', width: 82, align: 'right' },
-        { title: '损耗%', dataIndex: 'loss_rate', width: 72, align: 'right' },
-        { title: '所需总数量', dataIndex: 'calc_req_qty', width: 105, align: 'right', scopedSlots: { customRender: 'reqSlot' } },
-        { title: '仓库剩余数量', dataIndex: 'live_stock', width: 108, align: 'right', scopedSlots: { customRender: 'stockSlot' } },
-        { title: '单价(¥)', dataIndex: 'calc_unit_price', width: 105, align: 'right', scopedSlots: { customRender: 'priceSlot' } },
-        { title: '小计金额(¥)', dataIndex: 'calc_subtotal', width: 115, align: 'right', scopedSlots: { customRender: 'subSlot' } }
+        { title: '类型', dataIndex: 'item_scope', width: 84, align: 'center', scopedSlots: { customRender: 'scopeSlot' } },
+        { title: '名称', dataIndex: 'part_name', width: 105 },
+        { title: '规格', dataIndex: 'spec', width: 160 },
+        { title: '最小包装', key: 'mpq', width: 96, align: 'center', scopedSlots: { customRender: 'mpqSlot' } },
+        { title: '单套用量', dataIndex: 'unit_qty', width: 76, align: 'right' },
+        { title: '损耗%', dataIndex: 'loss_rate', width: 66, align: 'right' },
+        { title: '生产净需求', dataIndex: 'calc_req_qty', width: 95, align: 'right', scopedSlots: { customRender: 'reqSlot' } },
+        { title: '全厂库存', dataIndex: 'live_stock', width: 88, align: 'right', scopedSlots: { customRender: 'stockSlot' } },
+        { title: '净缺口', dataIndex: 'calc_shortage', width: 80, align: 'right', scopedSlots: { customRender: 'shortageSlot' } },
+        { title: '建议请购数', dataIndex: 'calc_buy_qty', width: 118, align: 'right', scopedSlots: { customRender: 'buySlot' } },
+        { title: '预计结余', dataIndex: 'calc_surplus', width: 84, align: 'right', scopedSlots: { customRender: 'surplusSlot' } },
+        { title: '单价(¥)', dataIndex: 'calc_unit_price', width: 100, align: 'right', scopedSlots: { customRender: 'priceSlot' } },
+        { title: '理论料费(¥)', dataIndex: 'calc_subtotal', width: 105, align: 'right', scopedSlots: { customRender: 'subSlot' } }
       ],
       matSnapCols: [
         { title: '序号', key: 'seq', width: 50, align: 'center', customRender: (t, r, i) => i + 1 },
@@ -347,6 +374,18 @@ export default {
     previewRows () {
       if (!this.selectedBom || !this.selectedBom.items) return []
       const qty = Math.max(1, Number(this.createForm.plan_qty || 1))
+      const calcMpq = (need, pq, moq) => {
+        if (need <= 0) return { buy: 0, packs: 0, surplus: 0 }
+        const p = Math.max(1, Number(pq || 1))
+        const m = Math.max(0, Number(moq || 0))
+        if (p <= 1) {
+          const b = Math.ceil(Math.max(need, m))
+          return { buy: b, packs: Math.ceil(b / p), surplus: Math.max(0, b - need) }
+        }
+        const packs = Math.ceil(Math.max(need, m) / p)
+        const b = packs * p
+        return { buy: b, packs, surplus: Math.max(0, b - need) }
+      }
       return this.selectedBom.items
         .filter(it => String(it.supply_status || 'NORMAL').toUpperCase() !== 'DNP')
         .map(it => {
@@ -354,9 +393,19 @@ export default {
           const loss = Math.max(0, Number(it.loss_rate || 0))
           const req = Math.ceil(qty * uq * (1 + loss / 100))
           const up = Number(it.unit_price || 0) > 0 ? Number(it.unit_price) : Number(it.tax_excl_unit_price || 0)
+          const stk = Math.max(0, Math.floor(Number(it.live_stock || 0)))
+          const shortage = Math.max(0, req - stk)
+          const isExclusive = String(it.item_scope || 'SHARED').toUpperCase() === 'EXCLUSIVE'
+          const netMpq = isExclusive ? { buy: 0, packs: 0, surplus: 0 } : calcMpq(shortage, it.pack_qty, it.moq)
+          const fullMpq = isExclusive ? { buy: 0, packs: 0, surplus: 0 } : calcMpq(req, it.pack_qty, it.moq)
           return {
             ...it,
             calc_req_qty: req,
+            calc_shortage: isExclusive ? 0 : shortage,
+            calc_buy_qty: netMpq.buy,
+            calc_buy_packs: netMpq.packs,
+            calc_surplus: netMpq.surplus,
+            calc_full_buy_qty: fullMpq.buy,
             calc_unit_price: up,
             calc_subtotal: req * up
           }
@@ -365,14 +414,9 @@ export default {
     previewSummary () {
       const qty = Math.max(1, Number(this.createForm.plan_qty || 1))
       const totalCost = this.previewRows.reduce((s, r) => s + Number(r.calc_subtotal || 0), 0)
-      const netPurchaseCost = this.previewRows.reduce((s, r) => {
-        const reqQty = Math.ceil(Number(r.calc_req_qty || 0))
-        const liveStock = Math.max(0, Math.floor(Number(r.live_stock || 0)))
-        const shortage = Math.max(0, reqQty - liveStock)
-        const price = Number(r.unit_price != null ? r.unit_price : (reqQty > 0 ? Number(r.calc_subtotal || 0) / reqQty : 0))
-        return s + shortage * price
-      }, 0)
-      return { totalCost, netPurchaseCost, unitCost: totalCost / qty }
+      const netPurchaseCost = this.previewRows.reduce((s, r) => s + Number(r.calc_buy_qty || 0) * Number(r.calc_unit_price || 0), 0)
+      const fullBuyCost = this.previewRows.reduce((s, r) => s + Number(r.calc_full_buy_qty || 0) * Number(r.calc_unit_price || 0), 0)
+      return { totalCost, netPurchaseCost, fullBuyCost, unitCost: totalCost / qty }
     }
   },
   created () {
