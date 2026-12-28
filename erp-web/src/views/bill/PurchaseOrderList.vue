@@ -200,7 +200,7 @@
                 <a-divider type="vertical" />
                 <a style="color: #1890ff; font-weight: 500;" @click="handleRowAudit(record)">审核</a>
               </template>
-              <template v-if="record.status == '1' && record.deleteFlag !== '1'">
+              <template v-if="record.status == '1' && record.execStatus != 2 && record.deleteFlag !== '1'">
                 <a-divider type="vertical" />
                 <a style="color: #1890ff; font-weight: 500;" @click="openExecModal(record)">采购/物流</a>
               </template>
@@ -842,6 +842,10 @@
         this.initSupplier(0)
       },
       openExecModal (record) {
+        if (Number(record && record.execStatus) === 2) {
+          this.$message.warning('该采购订单已完全入库，物流信息已锁定不可修改！')
+          return
+        }
         this.execBatchIds = []
         this.execForm = {
           id: record.id,
@@ -857,9 +861,9 @@
         this.execModalVisible = true
       },
       openBatchExecModal () {
-        const auditedRows = (this.selectionRows || []).filter(r => r && r.status === '1' && r.deleteFlag !== '1')
+        const auditedRows = (this.selectionRows || []).filter(r => r && r.status === '1' && Number(r.execStatus) !== 2 && r.deleteFlag !== '1')
         if (auditedRows.length === 0) {
-          this.$message.warning('请先勾选已审核的采购订单再批量登记采购/物流信息！')
+          this.$message.warning('请先勾选已审核且尚未完全入库的采购订单再批量登记采购/物流信息！')
           return
         }
         this.execBatchIds = auditedRows.map(r => r.id)
@@ -943,7 +947,7 @@
         this.receiveForm = {
           depot_id: undefined,
           auto_approve: true,
-          tracking_no: record.trackingNo || '',
+          tracking_no: record.execStatus == 4 ? '' : (record.trackingNo || ''),
           remark: ''
         }
         Promise.all([
@@ -956,6 +960,10 @@
             receive_qty: Number(it.pending_qty || 0)
           }))
           this.receiveBatches = d.batches || []
+          // 若已有历史收货批次，二次/分批到货快递单号可能不同，默认置空避免误带入上一批单号
+          if (this.receiveBatches.length > 0) {
+            this.receiveForm.tracking_no = ''
+          }
           const depots = (depRes && depRes.data && depRes.data.items) || []
           this.receiveDepots = depots.filter(x => x.depot_type !== 'PLATFORM')
           const rawDef = this.receiveDepots.find(x => x.depot_type === 'RAW') || this.receiveDepots[0]

@@ -694,6 +694,8 @@ def v2_list_purchase_orders(
         if sts:
             clauses.append(f"po.audit_status IN ({','.join(['%s'] * len(sts))})")
             params.extend(sts)
+        if st == "1,3":
+            clauses.append("IFNULL(po.exec_status, 0) != 2")
     exs = _clean_str(s.get("execStatus"))
     if exs:
         ex_list = [int(x) for x in exs.split(",") if x.strip().isdigit()]

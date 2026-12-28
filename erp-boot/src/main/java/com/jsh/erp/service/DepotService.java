@@ -82,6 +82,7 @@ public class DepotService {
         List<Depot> list=null;
         try{
             list=depotMapper.selectByExample(example);
+            list = filterDepotsByCurrentUserScope(list);
         }catch(Exception e){
             JshException.readFail(logger, e);
         }
@@ -93,10 +94,63 @@ public class DepotService {
         try{
             PageUtils.startPage();
             list=depotMapperEx.selectByConditionDepot(name, type, remark);
+            list = filterDepotsByCurrentUserScope(list);
         }catch(Exception e){
             JshException.readFail(logger, e);
         }
         return list;
+    }
+
+    /**
+     * 获取当前用户被显式授权的仓库 ID 集合；若返回 null 表示不限仓库。
+     */
+    public List<Long> getAuthorizedDepotIdsForCurrentUser() {
+        try {
+            User curUser = userService.getCurrentUser();
+            if (curUser == null || curUser.getId() == null) {
+                return null;
+            }
+            boolean depotFlag = systemConfigService.getDepotFlag();
+            List<UserBusiness> list = userBusinessService.getBasicData(curUser.getId().toString(), "UserDepot");
+            if (list != null && !list.isEmpty()) {
+                String depotStr = list.get(0).getValue();
+                if (StringUtil.isNotEmpty(depotStr)) {
+                    depotStr = depotStr.replaceAll("\\[", "").replaceAll("]", ",");
+                    String[] depotArr = depotStr.split(",");
+                    List<Long> allowed = new ArrayList<>();
+                    for (String did : depotArr) {
+                        if (StringUtil.isNotEmpty(did) && did.trim().matches("\\d+")) {
+                            allowed.add(Long.parseLong(did.trim()));
+                        }
+                    }
+                    if (!allowed.isEmpty()) {
+                        return allowed;
+                    }
+                }
+            }
+            if (depotFlag) {
+                return new ArrayList<>();
+            }
+        } catch (Exception ignore) {
+        }
+        return null;
+    }
+
+    private <T extends Depot> List<T> filterDepotsByCurrentUserScope(List<T> depots) {
+        if (depots == null || depots.isEmpty()) {
+            return depots;
+        }
+        List<Long> allowed = getAuthorizedDepotIdsForCurrentUser();
+        if (allowed == null) {
+            return depots;
+        }
+        List<T> filtered = new ArrayList<>();
+        for (T d : depots) {
+            if (d != null && d.getId() != null && allowed.contains(d.getId())) {
+                filtered.add(d);
+            }
+        }
+        return filtered;
     }
 
     @Transactional(value = "transactionManager", rollbackFor = Exception.class)
@@ -319,31 +373,19 @@ public class DepotService {
 
     public JSONArray findDepotByCurrentUser() throws Exception {
         JSONArray arr = new JSONArray();
-        String type = "UserDepot";
-        Long userId = userService.getCurrentUser().getId();
         List<Depot> dataList = findUserDepot();
         //开始拼接json数据
         if (null != dataList) {
-            boolean depotFlag = systemConfigService.getDepotFlag();
-            if(depotFlag) {
-                List<UserBusiness> list = userBusinessService.getBasicData(userId.toString(), type);
-                if(list!=null && list.size()>0) {
-                    String depotStr = list.get(0).getValue();
-                    if(StringUtil.isNotEmpty(depotStr)){
-                        depotStr = depotStr.replaceAll("\\[", "").replaceAll("]", ",");
-                        String[] depotArr = depotStr.split(",");
-                        for (Depot depot : dataList) {
-                            for(String depotId: depotArr) {
-                                if(depot.getId() == Long.parseLong(depotId)){
-                                    JSONObject item = new JSONObject();
-                                    item.put("id", depot.getId());
-                                    item.put("depotName", depot.getName());
-                                    item.put("isDefault", depot.getIsDefault());
-                                    item.put("depotType", StringUtil.isNotEmpty(depot.getDepotType()) ? depot.getDepotType() : "GENERAL");
-                                    arr.add(item);
-                                }
-                            }
-                        }
+            List<Long> allowed = getAuthorizedDepotIdsForCurrentUser();
+            if (allowed != null) {
+                for (Depot depot : dataList) {
+                    if (depot.getId() != null && allowed.contains(depot.getId())) {
+                        JSONObject item = new JSONObject();
+                        item.put("id", depot.getId());
+                        item.put("depotName", depot.getName());
+                        item.put("isDefault", depot.getIsDefault());
+                        item.put("depotType", StringUtil.isNotEmpty(depot.getDepotType()) ? depot.getDepotType() : "GENERAL");
+                        arr.add(item);
                     }
                 }
             } else {

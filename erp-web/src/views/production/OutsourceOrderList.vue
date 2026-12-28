@@ -138,7 +138,7 @@
     <a-drawer
       :title="detailOrder ? ('委外加工单 — ' + detailOrder.wo_no) : '委外加工单详情'"
       :visible="detailVisible"
-      :width="920"
+      :width="1060"
       @close="detailVisible = false"
     >
       <a-spin :spinning="detailLoading">
@@ -166,15 +166,20 @@
             <a-descriptions-item label="完工/送检单">{{ detailOrder.complete_bill_nos || '-' }}</a-descriptions-item>
           </a-descriptions>
 
-          <div style="display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap;">
+          <div style="display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; align-items: center;">
             <a-button icon="printer" @click="printIssueList">打印发料 / 备料清单</a-button>
-            <a-popconfirm
-              v-if="detailOrder.status === 'DRAFT'"
-              title="确认按下列应发原料清单一键发料出库并扣减原材料仓库存吗？"
-              @confirm="doIssueMaterials"
-            >
-              <a-button type="primary" icon="export" :loading="actionLoading">一键发料出库 (QTCK)</a-button>
-            </a-popconfirm>
+            <template v-if="detailOrder.status === 'DRAFT'">
+              <a-radio-group v-model="issueMode" size="small" buttonStyle="solid" @change="applyIssueModeToRows">
+                <a-radio-button value="PACK">按最小包装整包发料</a-radio-button>
+                <a-radio-button value="EXACT">按BOM理论数量发料</a-radio-button>
+              </a-radio-group>
+              <a-popconfirm
+                title="将按下方「本次实发」数量生成待审核发料单（QTCK草稿），交由仓库管理员在「仓库管理 → 其它出库」拣货审核并扣减库存，确认发起吗？"
+                @confirm="doIssueMaterials(false)"
+              >
+                <a-button type="primary" icon="export" :loading="actionLoading">通知仓库备料发料 (QTCK草稿)</a-button>
+              </a-popconfirm>
+            </template>
             <a-button
               v-if="detailOrder.status === 'ISSUED' || detailOrder.status === 'PARTIAL_DONE'"
               type="primary"
@@ -188,7 +193,12 @@
             >多余原料退库 (QTRK)</a-button>
           </div>
 
-          <div style="font-weight: 600; margin-bottom: 8px;">BOM 展开原料发料清单</div>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <span style="font-weight: 600;">BOM 展开原料发料清单</span>
+            <span v-if="detailOrder.status === 'DRAFT'" style="font-size: 12px; color: #64748b;">
+              默认按物料最小包装（MPQ）整盘/整包发料，也可在「本次实发」列逐行微调；完工后多余整盘/余料可走「多余原料退库」。
+            </span>
+          </div>
           <a-table
             :columns="matCols"
             :dataSource="detailOrder.materials || []"
@@ -196,10 +206,39 @@
             size="small"
             bordered
             :pagination="false"
-            :scroll="{ y: 380 }"
+            :scroll="{ x: 980, y: 380 }"
           >
+            <span slot="mpqSlot" slot-scope="t, r">
+              <a-tag v-if="Number(r.pack_qty || 1) > 1" color="purple" style="margin: 0; font-size: 11px;">
+                {{ Number(r.pack_qty) }}/{{ r.pack_unit || '盘' }}
+              </a-tag>
+              <span v-else style="color: #94a3b8;">1/{{ r.unit || 'PCS' }}</span>
+            </span>
+            <span slot="actualIssueSlot" slot-scope="t, r">
+              <template v-if="detailOrder.status === 'DRAFT'">
+                <div style="display: flex; align-items: center; justify-content: flex-end; gap: 4px;">
+                  <a-input-number
+                    v-model="r._issue_qty"
+                    :min="1"
+                    :step="Number(r.pack_qty || 1) > 1 ? Number(r.pack_qty) : 1"
+                    :precision="0"
+                    size="small"
+                    style="width: 82px;"
+                  />
+                  <span v-if="Number(r.pack_qty || 1) > 1" style="font-size: 11px; color: #7c3aed; white-space: nowrap;">
+                    ({{ fmtPacks(r._issue_qty, r.pack_qty) }}{{ r.pack_unit || '盘' }})
+                  </span>
+                </div>
+              </template>
+              <template v-else>
+                <b>{{ Number(r.issued_qty || 0) }}</b>
+                <span v-if="Number(r.pack_qty || 1) > 1 && Number(r.issued_qty || 0) > 0" style="font-size: 11px; color: #7c3aed; margin-left: 3px;">
+                  ({{ fmtPacks(r.issued_qty, r.pack_qty) }}{{ r.pack_unit || '盘' }})
+                </span>
+              </template>
+            </span>
             <span slot="stockSlot" slot-scope="t, r">
-              <span :style="{ color: Number(t || 0) < Number(r.required_qty || 0) && detailOrder.status === 'DRAFT' ? '#dc2626' : '#15803d', fontWeight: 600 }">
+              <span :style="{ color: Number(t || 0) < Number(detailOrder.status === 'DRAFT' ? (r._issue_qty || r.required_qty || 0) : (r.required_qty || 0)) && detailOrder.status === 'DRAFT' ? '#dc2626' : '#15803d', fontWeight: 600 }">
                 {{ t }}
               </span>
             </span>
@@ -294,6 +333,7 @@ export default {
       detailLoading: false,
       actionLoading: false,
       detailOrder: null,
+      issueMode: 'PACK',
 
       completeVisible: false,
       completeForm: { complete_qty: 1, batch_process_fee: 0, need_fqc: false },
@@ -314,15 +354,16 @@ export default {
         { title: '操作', key: 'op', width: 150, align: 'center', fixed: 'right', scopedSlots: { customRender: 'opSlot' } }
       ],
       matCols: [
-        { title: '原料名称', dataIndex: 'material_name', width: 150, ellipsis: true },
-        { title: '规格', dataIndex: 'material_spec', width: 140, ellipsis: true },
-        { title: '仓位货架', dataIndex: 'shelf_position', width: 95, ellipsis: true },
-        { title: '单位', dataIndex: 'unit', width: 55, align: 'center' },
-        { title: '单套用量', dataIndex: 'unit_qty', width: 85, align: 'right' },
-        { title: '应发数量', dataIndex: 'required_qty', width: 85, align: 'right' },
-        { title: '原料仓实时库存', dataIndex: 'live_stock', width: 115, align: 'right', scopedSlots: { customRender: 'stockSlot' } },
-        { title: '已发料', dataIndex: 'issued_qty', width: 80, align: 'right' },
-        { title: '已退料', dataIndex: 'returned_qty', width: 80, align: 'right' }
+        { title: '原料名称', dataIndex: 'material_name', width: 135, ellipsis: true },
+        { title: '规格', dataIndex: 'material_spec', width: 125, ellipsis: true },
+        { title: '仓位货架', dataIndex: 'shelf_position', width: 90, ellipsis: true },
+        { title: '单位', dataIndex: 'unit', width: 50, align: 'center' },
+        { title: '最小包装', key: 'mpq', width: 92, align: 'center', scopedSlots: { customRender: 'mpqSlot' } },
+        { title: '单套', dataIndex: 'unit_qty', width: 55, align: 'right' },
+        { title: '理论应发', dataIndex: 'required_qty', width: 78, align: 'right' },
+        { title: '本次实发(整包)', key: 'actual_issue', width: 145, align: 'right', scopedSlots: { customRender: 'actualIssueSlot' } },
+        { title: '原料仓实时库存', dataIndex: 'live_stock', width: 105, align: 'right', scopedSlots: { customRender: 'stockSlot' } },
+        { title: '已退料', dataIndex: 'returned_qty', width: 70, align: 'right' }
       ],
       returnCols: [
         { title: '原料名称', dataIndex: 'material_name', width: 160, ellipsis: true },
@@ -441,26 +482,57 @@ export default {
         this.createSaving = false
       })
     },
+    fmtPacks (qty, packQty) {
+      const q = Number(qty || 0)
+      const p = Math.max(1, Number(packQty || 1))
+      const val = q / p
+      return Math.abs(val - Math.round(val)) < 1e-6 ? String(Math.round(val)) : val.toFixed(1)
+    },
+    applyIssueModeToRows () {
+      if (!this.detailOrder || !Array.isArray(this.detailOrder.materials)) return
+      this.detailOrder.materials.forEach(m => {
+        const target = this.issueMode === 'PACK'
+          ? Math.round(Number(m.suggested_issue_qty || m.required_qty || 0))
+          : Math.round(Number(m.required_qty || 0))
+        this.$set(m, '_issue_qty', Math.max(1, target))
+      })
+    },
     openDetail (woId) {
       this.detailVisible = true
       this.detailLoading = true
+      this.issueMode = 'PACK'
       bomHttp.get(`/api/erp-v2/outsource-orders/${woId}`).then(r => {
         this.detailOrder = r.data || null
+        this.applyIssueModeToRows()
       }).catch(e => {
         this.$message.error(bomErrMsg(e, '加载详情失败'))
       }).finally(() => {
         this.detailLoading = false
       })
     },
-    doIssueMaterials () {
+    doIssueMaterials (autoApprove = false) {
       if (!this.detailOrder) return
+      const itemQuantities = (this.detailOrder.materials || []).map(m => ({
+        id: m.id,
+        issue_qty: Math.max(1, Math.round(Number(m._issue_qty || m.suggested_issue_qty || m.required_qty || 0)))
+      }))
       this.actionLoading = true
-      bomHttp.post(`/api/erp-v2/outsource-orders/${this.detailOrder.id}/issue`).then(r => {
+      bomHttp.post(`/api/erp-v2/outsource-orders/${this.detailOrder.id}/issue`, {
+        auto_approve: Boolean(autoApprove),
+        issue_mode: this.issueMode,
+        item_quantities: itemQuantities
+      }).then(r => {
         this.detailOrder = r.data || this.detailOrder
-        this.$message.success(`发料出库成功，已生成出库单 ${this.detailOrder.issue_bill_no || ''}`)
+        this.applyIssueModeToRows()
+        const no = this.detailOrder.issue_bill_no || ''
+        if (autoApprove) {
+          this.$message.success(`发料出库成功，已生成出库单 ${no}`)
+        } else {
+          this.$message.success(`已生成待审发料单 ${no}，请仓库管理员前往「仓库管理 → 其它出库」拣货审核出库`)
+        }
         this.loadList()
       }).catch(e => {
-        this.$message.error(bomErrMsg(e, '发料出库失败'))
+        this.$message.error(bomErrMsg(e, '发起发料失败'))
       }).finally(() => {
         this.actionLoading = false
       })
@@ -533,19 +605,28 @@ export default {
         const saved = Vue.ls && Vue.ls.get('cs_erp_po_print_company_v1')
         if (saved && typeof saved === 'object' && saved.name) companyName = saved.name
       } catch (e) {}
-      const rowsHtml = mats.map((m, idx) => `
+      const rowsHtml = mats.map((m, idx) => {
+        const pq = Math.max(1, Number(m.pack_qty || 1))
+        const pu = m.pack_unit || '盘'
+        const mpqStr = pq > 1 ? `${pq}/${pu}` : `1/${m.unit || 'PCS'}`
+        const actualQ = wo.status === 'DRAFT'
+          ? Math.round(Number(m._issue_qty || m.suggested_issue_qty || m.required_qty || 0))
+          : Math.round(Number(m.issued_qty || m.required_qty || 0))
+        const packNote = pq > 1 ? ` (${this.fmtPacks(actualQ, pq)}${pu})` : ''
+        return `
         <tr>
           <td style="text-align:center;">${idx + 1}</td>
           <td>${esc(m.material_name || '-')}</td>
           <td>${esc(m.material_spec || '-')}</td>
           <td style="text-align:center;">${esc(m.shelf_position || '-')}</td>
-          <td style="text-align:center;">${esc(m.unit || 'PCS')}</td>
+          <td style="text-align:center;">${esc(mpqStr)}</td>
           <td style="text-align:right;">${esc(m.unit_qty)}</td>
-          <td style="text-align:right;font-weight:700;">${Math.round(Number(m.required_qty || 0))}</td>
-          <td style="text-align:right;">${Math.round(Number(m.issued_qty || 0))}</td>
+          <td style="text-align:right;">${Math.round(Number(m.required_qty || 0))}</td>
+          <td style="text-align:right;font-weight:700;">${actualQ}${esc(packNote)}</td>
           <td style="text-align:right;">${Math.round(Number(m.live_stock || 0))}</td>
           <td style="text-align:center;">□</td>
-        </tr>`).join('')
+        </tr>`
+      }).join('')
       const nowStr = new Date().toLocaleString()
       const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>委外发料/备料清单 - ${esc(wo.wo_no)}</title>
         <style>
@@ -574,9 +655,9 @@ export default {
         </div>
         <table>
           <thead><tr>
-            <th style="width:36px;">序号</th><th>物料名称</th><th>规格型号</th><th style="width:78px;">仓位货架</th><th style="width:45px;">单位</th>
-            <th style="width:65px;">单套用量</th><th style="width:72px;">应发总数</th><th style="width:68px;">已发数量</th>
-            <th style="width:72px;">当前库存</th><th style="width:52px;">点检签收</th>
+            <th style="width:36px;">序号</th><th>物料名称</th><th>规格型号</th><th style="width:76px;">仓位货架</th><th style="width:72px;">最小包装</th>
+            <th style="width:52px;">单套</th><th style="width:65px;">理论应发</th><th style="width:105px;">实发(整包)</th>
+            <th style="width:68px;">当前库存</th><th style="width:52px;">点检签收</th>
           </tr></thead>
           <tbody>${rowsHtml}</tbody>
         </table>

@@ -940,16 +940,38 @@ public class DepotHeadService {
                             }
                         }
                     }
-                    // 更新完仓库与数量后，再执行悲观锁（FOR UPDATE）库存校验，确保审核选仓场景下严格防超卖
+                    // 审核前校验关联采购订单/销售出库单边界（防止绕过通用接口超收、未审收货、超退）
+                    if (BusinessConstants.DEPOTHEAD_TYPE_IN.equals(targetHead.getType())
+                            && BusinessConstants.SUB_TYPE_PURCHASE.equals(targetHead.getSubType())
+                            && StringUtil.isNotEmpty(targetHead.getLinkNumber())) {
+                        validatePurchaseInAgainstOrder(targetHead, null, dhId);
+                    }
+                    if (BusinessConstants.DEPOTHEAD_TYPE_IN.equals(targetHead.getType())
+                            && BusinessConstants.SUB_TYPE_SALES_RETURN.equals(targetHead.getSubType())
+                            && StringUtil.isNotEmpty(targetHead.getLinkNumber())) {
+                        validateSalesReturnAgainstOut(targetHead, null, dhId);
+                    }
+                    if (BusinessConstants.DEPOTHEAD_TYPE_OUT.equals(targetHead.getType())
+                            && BusinessConstants.SUB_TYPE_SALES.equals(targetHead.getSubType())
+                            && StringUtil.isNotEmpty(targetHead.getLinkNumber())) {
+                        validateSalesOutAgainstOrder(targetHead, null, dhId);
+                    }
+                    // 更新完仓库与数量后，再执行悲观锁（FOR UPDATE）库存校验，确保审核选仓、调拨、组装场景下严格防超卖/防负库存
                     if (forceApprovalFlag && !minusStockFlag) {
                         if (inOutManageFlag) {
-                            if ("出库".equals(targetHead.getType()) && "其它".equals(targetHead.getSubType())) {
+                            if (("出库".equals(targetHead.getType()) && "其它".equals(targetHead.getSubType()))
+                                || ("其它".equals(targetHead.getType()) && "调拨".equals(targetHead.getSubType()))
+                                || ("其它".equals(targetHead.getType()) && "组装单".equals(targetHead.getSubType()))
+                                || ("其它".equals(targetHead.getType()) && "拆卸单".equals(targetHead.getSubType()))) {
                                 depotItemService.checkMaterialStock(targetHead.getNumber(), targetHead.getId());
                             }
                         } else {
                             if (("出库".equals(targetHead.getType()) && "销售".equals(targetHead.getSubType()))
                                 || ("出库".equals(targetHead.getType()) && "采购退货".equals(targetHead.getSubType()))
-                                || ("出库".equals(targetHead.getType()) && "其它".equals(targetHead.getSubType()))) {
+                                || ("出库".equals(targetHead.getType()) && "其它".equals(targetHead.getSubType()))
+                                || ("其它".equals(targetHead.getType()) && "调拨".equals(targetHead.getSubType()))
+                                || ("其它".equals(targetHead.getType()) && "组装单".equals(targetHead.getSubType()))
+                                || ("其它".equals(targetHead.getType()) && "拆卸单".equals(targetHead.getSubType()))) {
                                 depotItemService.checkMaterialStock(targetHead.getNumber(), targetHead.getId());
                             }
                         }
@@ -997,8 +1019,12 @@ public class DepotHeadService {
                 depotHead.setAuditRemark("");
             }
             DepotHeadExample example = new DepotHeadExample();
-            example.createCriteria().andIdIn(dhIds);
+            example.createCriteria().andIdIn(dhIds).andStatusIn(Arrays.asList("0", "4"));
             result = depotHeadMapper.updateByExampleSelective(depotHead, example);
+            if (result != dhIds.size()) {
+                throw new BusinessRunTimeException(ExceptionConstants.DEPOT_HEAD_UN_AUDIT_TO_AUDIT_FAILED_CODE,
+                        String.format(ExceptionConstants.DEPOT_HEAD_UN_AUDIT_TO_AUDIT_FAILED_MSG));
+            }
             //更新当前库存（审核通过时无条件重算受影响仓库的实时库存，修复未开启强制审核时自动生成的待审入库单审后未入账缺陷）
             if("1".equals(status)) {
                 for(Long dhId: dhIds) {
@@ -1436,6 +1462,10 @@ public class DepotHeadService {
         if (soRow == null || soRow.isEmpty()) {
             return;
         }
+        if (soRow.get("auditStatus") != null && Integer.parseInt(soRow.get("auditStatus").toString()) != 1) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                    "销售订单「" + soNo + "」尚未审核通过，禁止出库！");
+        }
         int execStatus = soRow.get("execStatus") == null ? 0 : Integer.parseInt(soRow.get("execStatus").toString());
         if (execStatus == 2) {
             throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
@@ -1620,7 +1650,8 @@ public class DepotHeadService {
         for (Long id : idList) {
             DepotHead dh = getDepotHead(id);
             if (dh == null || !BusinessConstants.DEPOTHEAD_TYPE_IN.equals(dh.getType())
-                    || !BusinessConstants.SUB_TYPE_PURCHASE.equals(dh.getSubType())) {
+                    || !BusinessConstants.SUB_TYPE_PURCHASE.equals(dh.getSubType())
+                    || "1".equals(dh.getStatus())) {
                 continue;
             }
             DepotHead upd = new DepotHead();
@@ -2088,6 +2119,25 @@ public class DepotHeadService {
         }
         //判断用户是否已经登录过，登录过不再处理
         User userInfo=userService.getCurrentUser();
+        //校验单据类型与子类型白名单，防止类型错配（如 入库+组装单）
+        validateBillTypeAndSubType(depotHead.getType(), depotHead.getSubType());
+        //校验往来单位类型匹配
+        validateOrganType(depotHead);
+        //校验总金额上限
+        if (depotHead.getTotalPrice() != null && depotHead.getTotalPrice().abs().compareTo(new BigDecimal("1000000000")) > 0) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE, "单据总金额超出合理上限！");
+        }
+        //销售订单收取订金时，同步写入 changeAmount，确保审核后计入账户余额与资金流水
+        if (BusinessConstants.SUB_TYPE_SALES_ORDER.equals(depotHead.getSubType())
+                && depotHead.getDeposit() != null && depotHead.getDeposit().compareTo(BigDecimal.ZERO) > 0
+                && (depotHead.getChangeAmount() == null || depotHead.getChangeAmount().compareTo(BigDecimal.ZERO) == 0)) {
+            depotHead.setChangeAmount(depotHead.getDeposit());
+        }
+        //通过短窗口内容指纹防并发重复提交（与 checkExistByRedis 均在失败回滚时清理，避免污染后续正常请求）
+        String fpKey = checkDuplicateSubmitFingerprint(userInfo, depotHead, rows);
+        String noKey = (userInfo != null && StringUtil.isNotEmpty(userInfo.getLoginName()))
+                ? (userInfo.getLoginName() + "_" + depotHead.getNumber()) : null;
+        try {
         //通过redis去校验重复
         checkExistByRedis(userInfo, depotHead);
         //校验单号是否重复
@@ -2132,11 +2182,24 @@ public class DepotHeadService {
             }
             depotHead.setAccountMoneyList(accountMoneyList);
         }
-        //销售出库关联 V2 销售订单时加行锁防重复/超量出库
+        //销售出库关联销售订单时（兼容 V2 erp_sale_order 与 jsh_depot_head）：严格校验订单已审核且累计出库不超订单量
         if (BusinessConstants.DEPOTHEAD_TYPE_OUT.equals(depotHead.getType())
                 && BusinessConstants.SUB_TYPE_SALES.equals(subType)
                 && StringUtil.isNotEmpty(depotHead.getLinkNumber())) {
             validateV2SaleOrderBeforeStockOut(depotHead.getLinkNumber(), rows, null);
+            validateSalesOutAgainstOrder(depotHead, rows, null);
+        }
+        //采购入库关联采购订单时：严格校验采购订单已审核且累计收货不超订
+        if (BusinessConstants.DEPOTHEAD_TYPE_IN.equals(depotHead.getType())
+                && BusinessConstants.SUB_TYPE_PURCHASE.equals(subType)
+                && StringUtil.isNotEmpty(depotHead.getLinkNumber())) {
+            validatePurchaseInAgainstOrder(depotHead, rows, null);
+        }
+        //销售退货关联销售出库单时：严格校验原出库单已审核且累计退货不超已出库数量
+        if (BusinessConstants.DEPOTHEAD_TYPE_IN.equals(depotHead.getType())
+                && BusinessConstants.SUB_TYPE_SALES_RETURN.equals(subType)
+                && StringUtil.isNotEmpty(depotHead.getLinkNumber())) {
+            validateSalesReturnAgainstOut(depotHead, rows, null);
         }
         //校验累计扣除订金是否超出订单中的金额（兼容 jsh_depot_head 与 V2 erp_sale_order）
         if(depotHead.getDeposit()!=null && depotHead.getDeposit().compareTo(BigDecimal.ZERO) > 0 && StringUtil.isNotEmpty(depotHead.getLinkNumber())) {
@@ -2216,6 +2279,19 @@ public class DepotHeadService {
         logService.insertLog("单据",
                 new StringBuffer(BusinessConstants.LOG_OPERATION_TYPE_ADD).append(depotHead.getNumber()).append(statusStr).toString(),
                 ((ServletRequestAttributes) RequestContextHolder.getRequestAttributes()).getRequest());
+        } catch (Exception ex) {
+            boolean isRepeatErr = (ex instanceof BusinessRunTimeException)
+                    && ((BusinessRunTimeException) ex).getCode() == ExceptionConstants.DEPOT_HEAD_SUBMIT_REPEAT_FAILED_CODE;
+            if (!isRepeatErr) {
+                if (StringUtil.isNotEmpty(fpKey)) {
+                    redisService.deleteObject(fpKey);
+                }
+                if (StringUtil.isNotEmpty(noKey)) {
+                    redisService.deleteObject(noKey);
+                }
+            }
+            throw ex;
+        }
     }
 
     /**
@@ -2231,6 +2307,17 @@ public class DepotHeadService {
         DepotHead depotHead = JSONObject.parseObject(beanJson, DepotHead.class);
         //判断用户是否已经登录过，登录过不再处理
         User userInfo=userService.getCurrentUser();
+        //校验单据类型与子类型白名单及往来单位类型
+        validateBillTypeAndSubType(depotHead.getType(), depotHead.getSubType());
+        validateOrganType(depotHead);
+        if (depotHead.getTotalPrice() != null && depotHead.getTotalPrice().abs().compareTo(new BigDecimal("1000000000")) > 0) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE, "单据总金额超出合理上限！");
+        }
+        if (BusinessConstants.SUB_TYPE_SALES_ORDER.equals(depotHead.getSubType())
+                && depotHead.getDeposit() != null && depotHead.getDeposit().compareTo(BigDecimal.ZERO) > 0
+                && (depotHead.getChangeAmount() == null || depotHead.getChangeAmount().compareTo(BigDecimal.ZERO) == 0)) {
+            depotHead.setChangeAmount(depotHead.getDeposit());
+        }
         //通过redis去校验重复
         checkExistByRedis(userInfo, depotHead);
         //校验单号是否重复
@@ -2277,11 +2364,24 @@ public class DepotHeadService {
             }
             depotHead.setAccountMoneyList(accountMoneyList);
         }
-        //销售出库关联 V2 销售订单时加行锁防重复/超量出库
+        //销售出库关联销售订单时（兼容 V2 erp_sale_order 与 jsh_depot_head）：严格校验订单已审核且累计出库不超订单量
         if (BusinessConstants.DEPOTHEAD_TYPE_OUT.equals(depotHead.getType())
                 && BusinessConstants.SUB_TYPE_SALES.equals(subType)
                 && StringUtil.isNotEmpty(depotHead.getLinkNumber())) {
             validateV2SaleOrderBeforeStockOut(depotHead.getLinkNumber(), rows, depotHead.getId());
+            validateSalesOutAgainstOrder(depotHead, rows, depotHead.getId());
+        }
+        //采购入库关联采购订单时：严格校验采购订单已审核且累计收货不超订
+        if (BusinessConstants.DEPOTHEAD_TYPE_IN.equals(depotHead.getType())
+                && BusinessConstants.SUB_TYPE_PURCHASE.equals(subType)
+                && StringUtil.isNotEmpty(depotHead.getLinkNumber())) {
+            validatePurchaseInAgainstOrder(depotHead, rows, depotHead.getId());
+        }
+        //销售退货关联销售出库单时：严格校验原出库单已审核且累计退货不超已出库数量
+        if (BusinessConstants.DEPOTHEAD_TYPE_IN.equals(depotHead.getType())
+                && BusinessConstants.SUB_TYPE_SALES_RETURN.equals(subType)
+                && StringUtil.isNotEmpty(depotHead.getLinkNumber())) {
+            validateSalesReturnAgainstOut(depotHead, rows, depotHead.getId());
         }
         //校验累计扣除订金是否超出订单中的金额（兼容 jsh_depot_head 与 V2 erp_sale_order）
         if(depotHead.getDeposit()!=null && depotHead.getDeposit().compareTo(BigDecimal.ZERO) > 0 && StringUtil.isNotEmpty(depotHead.getLinkNumber())) {
@@ -2369,6 +2469,295 @@ public class DepotHeadService {
      * @param userInfo
      * @param depotHead
      */
+    private static final Object DUP_SUBMIT_LOCK = new Object();
+
+    private String checkDuplicateSubmitFingerprint(User userInfo, DepotHead depotHead, String rows) {
+        if (userInfo == null || StringUtil.isEmpty(userInfo.getLoginName())) {
+            return null;
+        }
+        String raw = userInfo.getLoginName() + "|" + depotHead.getType() + "|" + depotHead.getSubType()
+                + "|" + depotHead.getOrganId() + "|" + depotHead.getLinkNumber()
+                + "|" + depotHead.getTotalPrice() + "|" + (rows == null ? "" : rows.trim());
+        String fp = Integer.toHexString(raw.hashCode()) + "_" + raw.length();
+        String key = "DUP_SUBMIT_FP_" + userInfo.getLoginName() + "_" + fp;
+        synchronized (DUP_SUBMIT_LOCK) {
+            String existed = redisService.getCacheObject(key);
+            if (StringUtil.isNotEmpty(existed)) {
+                throw new BusinessRunTimeException(ExceptionConstants.DEPOT_HEAD_SUBMIT_REPEAT_FAILED_CODE,
+                        String.format(ExceptionConstants.DEPOT_HEAD_SUBMIT_REPEAT_FAILED_MSG));
+            }
+            redisService.storageKeyWithTime(key, "1", 2L);
+        }
+        return key;
+    }
+
+    private void validateBillTypeAndSubType(String type, String subType) {
+        if (StringUtil.isEmpty(type) || StringUtil.isEmpty(subType)) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE, "单据类型与子类型不能为空！");
+        }
+        boolean valid = false;
+        if ("入库".equals(type)) {
+            valid = Arrays.asList("采购", "销售退货", "其它", "期初库存", "零售退货", "盘盈入库").contains(subType);
+        } else if ("出库".equals(type)) {
+            valid = Arrays.asList("销售", "采购退货", "其它", "零售", "盘亏出库", "领料").contains(subType);
+        } else if ("其它".equals(type)) {
+            valid = Arrays.asList("请购单", "采购订单", "销售订单", "调拨", "组装单", "拆卸单", "盘点").contains(subType);
+        }
+        if (!valid) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                    "不允许的单据类型组合：" + type + " / " + subType + "！");
+        }
+    }
+
+    private void validateOrganType(DepotHead depotHead) throws Exception {
+        if (depotHead == null || depotHead.getOrganId() == null) {
+            return;
+        }
+        String st = depotHead.getSubType();
+        Supplier organ = supplierService.getSupplier(depotHead.getOrganId());
+        if (organ == null) {
+            return;
+        }
+        if (("采购".equals(st) || "采购订单".equals(st) || "采购退货".equals(st))
+                && !"供应商".equals(organ.getType())) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                    "采购类单据往来单位必须为供应商！");
+        }
+        if (("销售".equals(st) || "销售订单".equals(st) || "销售退货".equals(st))
+                && !"客户".equals(organ.getType()) && !"会员".equals(organ.getType())) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                    "销售类单据往来单位必须为客户！");
+        }
+    }
+
+    private Map<Long, BigDecimal> parseRowsQtyByMaterial(String rowsJson, Long headId) throws Exception {
+        Map<Long, BigDecimal> map = new HashMap<>();
+        if (StringUtil.isNotEmpty(rowsJson)) {
+            JSONArray arr = JSONArray.parseArray(rowsJson);
+            if (arr != null) {
+                for (int i = 0; i < arr.size(); i++) {
+                    JSONObject obj = arr.getJSONObject(i);
+                    if (obj == null) continue;
+                    Long mid = obj.getLong("materialId");
+                    if (mid == null && StringUtil.isNotEmpty(obj.getString("barCode"))) {
+                        MaterialExtendExample meEx = new MaterialExtendExample();
+                        meEx.createCriteria().andBarCodeEqualTo(obj.getString("barCode")).andDeleteFlagNotEqualTo(BusinessConstants.DELETE_FLAG_DELETED);
+                        List<MaterialExtend> exts = materialExtendMapper.selectByExample(meEx);
+                        if (exts != null && !exts.isEmpty()) {
+                            mid = exts.get(0).getMaterialId();
+                        }
+                    }
+                    BigDecimal qty = obj.getBigDecimal("operNumber");
+                    if (mid != null && qty != null) {
+                        map.put(mid, map.getOrDefault(mid, BigDecimal.ZERO).add(qty));
+                    }
+                }
+            }
+        } else if (headId != null) {
+            List<DepotItem> items = depotItemService.getListByHeaderId(headId);
+            if (items != null) {
+                for (DepotItem it : items) {
+                    if (it.getMaterialId() != null && it.getOperNumber() != null) {
+                        map.put(it.getMaterialId(), map.getOrDefault(it.getMaterialId(), BigDecimal.ZERO).add(it.getOperNumber()));
+                    }
+                }
+            }
+        }
+        return map;
+    }
+
+    private void validatePurchaseInAgainstOrder(DepotHead depotHead, String rowsJson, Long excludeHeadId) throws Exception {
+        String linkNo = depotHead.getLinkNumber();
+        if (StringUtil.isEmpty(linkNo)) {
+            return;
+        }
+        DepotHead poHead = getDepotHead(linkNo.trim());
+        if (poHead == null) {
+            return;
+        }
+        if (!BusinessConstants.SUB_TYPE_PURCHASE_ORDER.equals(poHead.getSubType())) {
+            return;
+        }
+        String poStatus = poHead.getStatus();
+        if (!"1".equals(poStatus) && !"2".equals(poStatus) && !"3".equals(poStatus)) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                    "采购订单「" + linkNo + "」尚未审核通过，禁止收货入库！");
+        }
+        List<DepotItem> poItems = depotItemService.getListByHeaderId(poHead.getId());
+        Map<Long, BigDecimal> orderedMap = new HashMap<>();
+        if (poItems != null) {
+            for (DepotItem it : poItems) {
+                if (it.getMaterialId() != null && it.getOperNumber() != null) {
+                    orderedMap.put(it.getMaterialId(), orderedMap.getOrDefault(it.getMaterialId(), BigDecimal.ZERO).add(it.getOperNumber()));
+                }
+            }
+        }
+        DepotHeadExample ex = new DepotHeadExample();
+        ex.createCriteria()
+                .andLinkNumberEqualTo(linkNo.trim())
+                .andTypeEqualTo(BusinessConstants.DEPOTHEAD_TYPE_IN)
+                .andSubTypeEqualTo(BusinessConstants.SUB_TYPE_PURCHASE)
+                .andDeleteFlagNotEqualTo(BusinessConstants.DELETE_FLAG_DELETED);
+        List<DepotHead> existingIns = depotHeadMapper.selectByExample(ex);
+        Map<Long, BigDecimal> receivedMap = new HashMap<>();
+        if (existingIns != null) {
+            for (DepotHead h : existingIns) {
+                if (excludeHeadId != null && excludeHeadId.equals(h.getId())) continue;
+                if ("4".equals(h.getStatus())) continue;
+                List<DepotItem> items = depotItemService.getListByHeaderId(h.getId());
+                if (items != null) {
+                    for (DepotItem it : items) {
+                        if (it.getMaterialId() != null && it.getOperNumber() != null) {
+                            receivedMap.put(it.getMaterialId(), receivedMap.getOrDefault(it.getMaterialId(), BigDecimal.ZERO).add(it.getOperNumber()));
+                        }
+                    }
+                }
+            }
+        }
+        Map<Long, BigDecimal> curMap = parseRowsQtyByMaterial(rowsJson, excludeHeadId);
+        for (Map.Entry<Long, BigDecimal> entry : curMap.entrySet()) {
+            Long mid = entry.getKey();
+            BigDecimal curQty = entry.getValue();
+            BigDecimal ordered = orderedMap.getOrDefault(mid, BigDecimal.ZERO);
+            BigDecimal received = receivedMap.getOrDefault(mid, BigDecimal.ZERO);
+            if (received.add(curQty).compareTo(ordered) > 0) {
+                BigDecimal remain = ordered.subtract(received).max(BigDecimal.ZERO);
+                throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                        "禁止超收：采购订单「" + linkNo + "」剩余待收 " + remain.stripTrailingZeros().toPlainString()
+                                + "，本次提交 " + curQty.stripTrailingZeros().toPlainString() + "！");
+            }
+        }
+    }
+
+    private void validateSalesOutAgainstOrder(DepotHead depotHead, String rowsJson, Long excludeHeadId) throws Exception {
+        String linkNo = depotHead.getLinkNumber();
+        if (StringUtil.isEmpty(linkNo)) {
+            return;
+        }
+        DepotHead soHead = getDepotHead(linkNo.trim());
+        if (soHead == null) {
+            return;
+        }
+        if (!BusinessConstants.SUB_TYPE_SALES_ORDER.equals(soHead.getSubType())) {
+            return;
+        }
+        String soStatus = soHead.getStatus();
+        if (!"1".equals(soStatus) && !"2".equals(soStatus) && !"3".equals(soStatus)) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                    "销售订单「" + linkNo + "」尚未审核通过，禁止销售出库！");
+        }
+        List<DepotItem> soItems = depotItemService.getListByHeaderId(soHead.getId());
+        Map<Long, BigDecimal> orderedMap = new HashMap<>();
+        if (soItems != null) {
+            for (DepotItem it : soItems) {
+                if (it.getMaterialId() != null && it.getOperNumber() != null) {
+                    orderedMap.put(it.getMaterialId(), orderedMap.getOrDefault(it.getMaterialId(), BigDecimal.ZERO).add(it.getOperNumber()));
+                }
+            }
+        }
+        DepotHeadExample ex = new DepotHeadExample();
+        ex.createCriteria()
+                .andLinkNumberEqualTo(linkNo.trim())
+                .andTypeEqualTo(BusinessConstants.DEPOTHEAD_TYPE_OUT)
+                .andSubTypeEqualTo(BusinessConstants.SUB_TYPE_SALES)
+                .andDeleteFlagNotEqualTo(BusinessConstants.DELETE_FLAG_DELETED);
+        List<DepotHead> existingOuts = depotHeadMapper.selectByExample(ex);
+        Map<Long, BigDecimal> shippedMap = new HashMap<>();
+        if (existingOuts != null) {
+            for (DepotHead h : existingOuts) {
+                if (excludeHeadId != null && excludeHeadId.equals(h.getId())) continue;
+                if ("4".equals(h.getStatus())) continue;
+                List<DepotItem> items = depotItemService.getListByHeaderId(h.getId());
+                if (items != null) {
+                    for (DepotItem it : items) {
+                        if (it.getMaterialId() != null && it.getOperNumber() != null) {
+                            shippedMap.put(it.getMaterialId(), shippedMap.getOrDefault(it.getMaterialId(), BigDecimal.ZERO).add(it.getOperNumber()));
+                        }
+                    }
+                }
+            }
+        }
+        Map<Long, BigDecimal> curMap = parseRowsQtyByMaterial(rowsJson, excludeHeadId);
+        for (Map.Entry<Long, BigDecimal> entry : curMap.entrySet()) {
+            Long mid = entry.getKey();
+            BigDecimal curQty = entry.getValue();
+            BigDecimal ordered = orderedMap.getOrDefault(mid, BigDecimal.ZERO);
+            BigDecimal shipped = shippedMap.getOrDefault(mid, BigDecimal.ZERO);
+            if (shipped.add(curQty).compareTo(ordered) > 0) {
+                BigDecimal remain = ordered.subtract(shipped).max(BigDecimal.ZERO);
+                throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                        "禁止超发：销售订单「" + linkNo + "」剩余待出库 " + remain.stripTrailingZeros().toPlainString()
+                                + "，本次提交 " + curQty.stripTrailingZeros().toPlainString() + "！");
+            }
+        }
+    }
+
+    private void validateSalesReturnAgainstOut(DepotHead depotHead, String rowsJson, Long excludeHeadId) throws Exception {
+        String linkNo = depotHead.getLinkNumber();
+        if (StringUtil.isEmpty(linkNo)) {
+            return;
+        }
+        DepotHead outHead = getDepotHead(linkNo.trim());
+        if (outHead == null) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                    "关联的原销售出库单「" + linkNo + "」不存在！");
+        }
+        if (!BusinessConstants.DEPOTHEAD_TYPE_OUT.equals(outHead.getType())
+                || !BusinessConstants.SUB_TYPE_SALES.equals(outHead.getSubType())) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                    "销售退货关联的单据「" + linkNo + "」不是有效的销售出库单！");
+        }
+        String outStatus = outHead.getStatus();
+        if (!"1".equals(outStatus) && !"2".equals(outStatus) && !"3".equals(outStatus)) {
+            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                    "原销售出库单「" + linkNo + "」尚未审核出库，禁止退货！");
+        }
+        List<DepotItem> outItems = depotItemService.getListByHeaderId(outHead.getId());
+        Map<Long, BigDecimal> soldMap = new HashMap<>();
+        if (outItems != null) {
+            for (DepotItem it : outItems) {
+                if (it.getMaterialId() != null && it.getOperNumber() != null) {
+                    soldMap.put(it.getMaterialId(), soldMap.getOrDefault(it.getMaterialId(), BigDecimal.ZERO).add(it.getOperNumber()));
+                }
+            }
+        }
+        DepotHeadExample ex = new DepotHeadExample();
+        ex.createCriteria()
+                .andLinkNumberEqualTo(linkNo.trim())
+                .andTypeEqualTo(BusinessConstants.DEPOTHEAD_TYPE_IN)
+                .andSubTypeEqualTo(BusinessConstants.SUB_TYPE_SALES_RETURN)
+                .andDeleteFlagNotEqualTo(BusinessConstants.DELETE_FLAG_DELETED);
+        List<DepotHead> existingRets = depotHeadMapper.selectByExample(ex);
+        Map<Long, BigDecimal> returnedMap = new HashMap<>();
+        if (existingRets != null) {
+            for (DepotHead h : existingRets) {
+                if (excludeHeadId != null && excludeHeadId.equals(h.getId())) continue;
+                if ("4".equals(h.getStatus())) continue;
+                List<DepotItem> items = depotItemService.getListByHeaderId(h.getId());
+                if (items != null) {
+                    for (DepotItem it : items) {
+                        if (it.getMaterialId() != null && it.getOperNumber() != null) {
+                            returnedMap.put(it.getMaterialId(), returnedMap.getOrDefault(it.getMaterialId(), BigDecimal.ZERO).add(it.getOperNumber()));
+                        }
+                    }
+                }
+            }
+        }
+        Map<Long, BigDecimal> curMap = parseRowsQtyByMaterial(rowsJson, excludeHeadId);
+        for (Map.Entry<Long, BigDecimal> entry : curMap.entrySet()) {
+            Long mid = entry.getKey();
+            BigDecimal curQty = entry.getValue();
+            BigDecimal sold = soldMap.getOrDefault(mid, BigDecimal.ZERO);
+            BigDecimal returned = returnedMap.getOrDefault(mid, BigDecimal.ZERO);
+            if (returned.add(curQty).compareTo(sold) > 0) {
+                BigDecimal remain = sold.subtract(returned).max(BigDecimal.ZERO);
+                throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                        "禁止超退：原销售出库单「" + linkNo + "」可退余量 " + remain.stripTrailingZeros().toPlainString()
+                                + "，本次退货 " + curQty.stripTrailingZeros().toPlainString() + "！");
+            }
+        }
+    }
+
     private void checkExistByRedis(User userInfo, DepotHead depotHead) {
         String keyNo = userInfo.getLoginName() + "_" + depotHead.getNumber();
         String keyValue = redisService.getCacheObject(keyNo);

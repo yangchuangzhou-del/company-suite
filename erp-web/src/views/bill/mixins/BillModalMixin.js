@@ -862,15 +862,30 @@ export const BillModalMixin = {
     },
     //改变优惠、本次付款、欠款的值
     autoChangePrice(target) {
-      let allTaxLastMoney = target.statisticsColumns.taxLastMoney-0
-      let discount = this.form.getFieldValue('discount')-0
-      let otherMoney = this.form.getFieldValue('otherMoney')?this.form.getFieldValue('otherMoney')-0:0
-      let deposit = this.form.getFieldValue('deposit')
-      let discountMoney = (discount*0.01*allTaxLastMoney).toFixed(2)-0
-      let discountLastMoney = (allTaxLastMoney-discountMoney).toFixed(2)-0
-      let changeAmountNew = (discountLastMoney + otherMoney).toFixed(2)-0
+      let rawSum = (target && target.statisticsColumns)
+        ? (target.statisticsColumns.taxLastMoney != null && !isNaN(Number(target.statisticsColumns.taxLastMoney))
+            ? target.statisticsColumns.taxLastMoney
+            : target.statisticsColumns.allPrice)
+        : 0
+      let allTaxLastMoney = Number(rawSum || 0)
+      if (isNaN(allTaxLastMoney)) allTaxLastMoney = 0
+      let discount = Number(this.form.getFieldValue('discount') || 0)
+      if (isNaN(discount)) discount = 0
+      let otherMoney = Number(this.form.getFieldValue('otherMoney') || 0)
+      if (isNaN(otherMoney)) otherMoney = 0
+      let deposit = Number(this.form.getFieldValue('deposit') || 0)
+      if (isNaN(deposit)) deposit = 0
+      const fmtMoney = (v) => {
+        const n = Number(v || 0)
+        if (isNaN(n)) return 0
+        if (n !== 0 && Math.abs(n) < 0.01) return Number(n.toFixed(4))
+        return Number(n.toFixed(2))
+      }
+      let discountMoney = fmtMoney(discount * 0.01 * allTaxLastMoney)
+      let discountLastMoney = fmtMoney(allTaxLastMoney - discountMoney)
+      let changeAmountNew = fmtMoney(discountLastMoney + otherMoney)
       if(deposit) {
-        changeAmountNew = (changeAmountNew - deposit).toFixed(2)-0
+        changeAmountNew = fmtMoney(changeAmountNew - deposit)
       }
       this.$nextTick(() => {
         changeAmountNew = this.prefixNo === 'CGDD' || this.prefixNo === 'XSDD'?0:changeAmountNew

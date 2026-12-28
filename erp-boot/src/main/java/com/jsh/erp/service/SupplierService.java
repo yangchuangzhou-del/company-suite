@@ -103,7 +103,7 @@ public class SupplierService {
                 String beginTime = Tools.getYearBegin();
                 String endTime = Tools.getCenternTime(new Date());
                 BigDecimal sum = BigDecimal.ZERO;
-                String supplierType = type;
+                String supplierType = StringUtil.isNotEmpty(type) ? type : s.getType();
                 String inOutType = "";
                 String subType = "";
                 String typeBack = "";

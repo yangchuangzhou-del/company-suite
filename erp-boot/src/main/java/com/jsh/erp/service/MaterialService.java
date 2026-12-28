@@ -156,6 +156,18 @@ public class MaterialService {
             if (null != list && list.size()>0) {
                 Map<Long,BigDecimal> initialStockMap = getInitialStockMapByMaterialList(list);
                 Map<Long,BigDecimal> currentStockMap = getCurrentStockMapByMaterialList(list);
+                String priceLimit = "";
+                try {
+                    User curUser = userService.getCurrentUser();
+                    if (curUser != null && curUser.getId() != null) {
+                        Role role = userService.getRoleTypeByUserId(curUser.getId());
+                        if (role != null && StringUtil.isNotEmpty(role.getPriceLimit())) {
+                            priceLimit = role.getPriceLimit();
+                        }
+                    }
+                } catch (Exception ignore) {
+                }
+                boolean maskPurchasePrice = StringUtil.isNotEmpty(priceLimit) && (priceLimit.contains("1") || priceLimit.contains("7"));
                 for (MaterialVo4Unit m : list) {
                     if(fileUploadType == 2) {
                         m.setImgSmall("small");
@@ -166,6 +178,9 @@ public class MaterialService {
                     m.setBigUnitInitialStock(getBigUnitStock(m.getInitialStock(), m.getUnitId()));
                     m.setStock(currentStockMap.get(m.getId())!=null? currentStockMap.get(m.getId()): BigDecimal.ZERO);
                     m.setBigUnitStock(getBigUnitStock(m.getStock(), m.getUnitId()));
+                    if (maskPurchasePrice) {
+                        m.setPurchaseDecimal(null);
+                    }
                 }
             }
         } catch(Exception e){

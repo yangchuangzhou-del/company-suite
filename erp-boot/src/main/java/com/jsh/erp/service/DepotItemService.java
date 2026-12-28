@@ -524,10 +524,20 @@ public class DepotItemService {
                 }
                 //以下进行单位换算
                 Unit unitInfo = materialService.findUnit(materialExtend.getMaterialId()); //查询多单位信息
+                BigDecimal maxQtyLimit = new BigDecimal("100000000");
+                BigDecimal maxAmountLimit = new BigDecimal("1000000000");
                 if (StringUtil.isExist(rowObj.get("operNumber"))) {
-                    depotItem.setOperNumber(rowObj.getBigDecimal("operNumber"));
-                    String unit = rowObj.get("unit").toString();
                     BigDecimal oNumber = rowObj.getBigDecimal("operNumber");
+                    if (oNumber == null || oNumber.compareTo(BigDecimal.ZERO) <= 0) {
+                        throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                                "商品「" + barCode + "」数量必须大于 0！");
+                    }
+                    if (oNumber.compareTo(maxQtyLimit) > 0) {
+                        throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                                "商品「" + barCode + "」数量超出合理上限！");
+                    }
+                    depotItem.setOperNumber(oNumber);
+                    String unit = rowObj.get("unit") != null ? rowObj.get("unit").toString() : "";
                     if (StringUtil.isNotEmpty(unitInfo.getName())) {
                         String basicUnit = unitInfo.getBasicUnit(); //基本单位
                         if (unit.equals(basicUnit)) { //如果等于基本单位
@@ -544,6 +554,9 @@ public class DepotItemService {
                     } else {
                         depotItem.setBasicNumber(oNumber); //其他情况
                     }
+                } else {
+                    throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                            "商品「" + barCode + "」缺少有效数量！");
                 }
                 //如果数量+已完成数量>原订单数量，给出预警(判断前提是存在关联订单|关联请购单)
                 String linkStr = StringUtil.isNotEmpty(depotHead.getLinkNumber())? depotHead.getLinkNumber(): depotHead.getLinkApply();
@@ -585,6 +598,14 @@ public class DepotItemService {
                 }
                 if (StringUtil.isExist(rowObj.get("unitPrice"))) {
                     BigDecimal unitPrice = rowObj.getBigDecimal("unitPrice");
+                    if (unitPrice != null && unitPrice.compareTo(BigDecimal.ZERO) < 0) {
+                        throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                                "商品「" + barCode + "」单价不能为负数！");
+                    }
+                    if (unitPrice != null && unitPrice.compareTo(maxQtyLimit) > 0) {
+                        throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                                "商品「" + barCode + "」单价超出合理上限！");
+                    }
                     depotItem.setUnitPrice(unitPrice);
                     if(materialExtend.getLowDecimal()!=null) {
                         //零售或销售单价低于最低售价，进行提示
@@ -614,10 +635,21 @@ public class DepotItemService {
                     depotItem.setTaxUnitPrice(rowObj.getBigDecimal("taxUnitPrice"));
                 }
                 if (StringUtil.isExist(rowObj.get("allPrice"))) {
-                    depotItem.setAllPrice(rowObj.getBigDecimal("allPrice"));
+                    BigDecimal ap = rowObj.getBigDecimal("allPrice");
+                    if (ap != null && ap.abs().compareTo(maxAmountLimit) > 0) {
+                        throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                                "商品「" + barCode + "」金额超出合理上限！");
+                    }
+                    depotItem.setAllPrice(ap);
                 }
+                List<Long> allowedDepots = depotService.getAuthorizedDepotIdsForCurrentUser();
                 if (StringUtil.isExist(rowObj.get("depotId"))) {
-                    depotItem.setDepotId(rowObj.getLong("depotId"));
+                    Long rowDepotId = rowObj.getLong("depotId");
+                    if (allowedDepots != null && rowDepotId != null && !allowedDepots.contains(rowDepotId)) {
+                        throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                                "无权操作未授权的仓库(ID=" + rowDepotId + ")！");
+                    }
+                    depotItem.setDepotId(rowDepotId);
                 } else {
                     boolean allowPendingSalesWithoutDepot = BusinessConstants.SUB_TYPE_SALES.equals(depotHead.getSubType())
                             && !"1".equals(depotHead.getStatus());
@@ -631,7 +663,12 @@ public class DepotItemService {
                 }
                 if(BusinessConstants.SUB_TYPE_TRANSFER.equals(depotHead.getSubType())) {
                     if (StringUtil.isExist(rowObj.get("anotherDepotId"))) {
-                        if(rowObj.getLong("anotherDepotId").equals(rowObj.getLong("depotId"))) {
+                        Long anotherId = rowObj.getLong("anotherDepotId");
+                        if (allowedDepots != null && anotherId != null && !allowedDepots.contains(anotherId)) {
+                            throw new BusinessRunTimeException(ExceptionConstants.DATA_WRITE_FAIL_CODE,
+                                    "无权调入未授权的仓库(ID=" + anotherId + ")！");
+                        }
+                        if(anotherId.equals(rowObj.getLong("depotId"))) {
                             throw new BusinessRunTimeException(ExceptionConstants.DEPOT_HEAD_ANOTHER_DEPOT_EQUAL_FAILED_CODE,
                                     String.format(ExceptionConstants.DEPOT_HEAD_ANOTHER_DEPOT_EQUAL_FAILED_MSG));
                         } else {
@@ -1623,8 +1660,16 @@ public class DepotItemService {
      * @throws Exception
      */
     public void checkMaterialStock(String number, Long headerId) throws Exception {
+        DepotHead head = depotHeadMapper.selectByPrimaryKey(headerId);
+        String subType = head != null ? head.getSubType() : "";
         List<DepotItem> depotItemList = getListByHeaderId(headerId);
         for (DepotItem depotItem : depotItemList) {
+            if (BusinessConstants.SUB_TYPE_ASSEMBLE.equals(subType) && !"普通子件".equals(depotItem.getMaterialType())) {
+                continue;
+            }
+            if (BusinessConstants.SUB_TYPE_DISASSEMBLE.equals(subType) && !"组合件".equals(depotItem.getMaterialType())) {
+                continue;
+            }
             Material material = materialService.getMaterial(depotItem.getMaterialId());
             MaterialExtend materialExtend = materialExtendService.getMaterialExtend(depotItem.getMaterialExtendId());
             String stockMsg = material.getName() + "-" + materialExtend.getBarCode();

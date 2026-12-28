@@ -3,15 +3,37 @@ package com.jsh.erp.exception;
 import com.alibaba.fastjson.JSONObject;
 import com.jsh.erp.constants.ExceptionConstants;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import javax.servlet.http.HttpServletRequest;
 
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(value = MissingServletRequestParameterException.class)
+    @ResponseBody
+    public ResponseEntity<JSONObject> handleMissingParam(MissingServletRequestParameterException e, HttpServletRequest request) {
+        JSONObject status = new JSONObject();
+        status.put(ExceptionConstants.GLOBAL_RETURNS_CODE, 400);
+        status.put(ExceptionConstants.GLOBAL_RETURNS_DATA, "缺少必填参数: " + e.getParameterName());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(status);
+    }
+
+    @ExceptionHandler(value = MethodArgumentTypeMismatchException.class)
+    @ResponseBody
+    public ResponseEntity<JSONObject> handleTypeMismatch(MethodArgumentTypeMismatchException e, HttpServletRequest request) {
+        JSONObject status = new JSONObject();
+        status.put(ExceptionConstants.GLOBAL_RETURNS_CODE, 400);
+        status.put(ExceptionConstants.GLOBAL_RETURNS_DATA, "参数格式不正确: " + e.getName());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(status);
+    }
 
     @ExceptionHandler(value = Exception.class)
     @ResponseBody

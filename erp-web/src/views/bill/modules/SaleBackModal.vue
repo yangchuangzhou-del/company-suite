@@ -244,13 +244,12 @@
         searching: false,
         searchTimer: null,
         columns: [
-          { title: '退货商品', key: 'name', width: 240, scopedSlots: { customRender: 'nameSlot' } },
-          { title: '单位', dataIndex: 'unit', width: 56, align: 'center' },
-          { title: '退货数量', key: 'operNumber', width: 100, align: 'center', scopedSlots: { customRender: 'qtySlot' } },
-          { title: '退回上架货架', key: 'shelfPosition', width: 222, align: 'center', scopedSlots: { customRender: 'shelfSlot' } },
-          { title: '退货单价(¥)', key: 'unitPrice', width: 108, align: 'center', scopedSlots: { customRender: 'priceSlot' } },
-          { title: '退款小计', key: 'subtotal', width: 102, align: 'right', scopedSlots: { customRender: 'subSlot' } },
-          { title: '操作', key: 'act', width: 56, align: 'center', scopedSlots: { customRender: 'actSlot' } }
+          { title: '退货商品', key: 'name', width: 260, scopedSlots: { customRender: 'nameSlot' } },
+          { title: '单位', dataIndex: 'unit', width: 64, align: 'center' },
+          { title: '退货数量', key: 'operNumber', width: 110, align: 'center', scopedSlots: { customRender: 'qtySlot' } },
+          { title: '退货单价(¥)', key: 'unitPrice', width: 118, align: 'center', scopedSlots: { customRender: 'priceSlot' } },
+          { title: '退款小计', key: 'subtotal', width: 110, align: 'right', scopedSlots: { customRender: 'subSlot' } },
+          { title: '操作', key: 'act', width: 64, align: 'center', scopedSlots: { customRender: 'actSlot' } }
         ]
       }
     },

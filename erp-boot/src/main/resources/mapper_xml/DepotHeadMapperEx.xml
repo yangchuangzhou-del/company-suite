@@ -914,60 +914,72 @@
         (select s.id, s.supplier, s.contacts, s.telephone, s.phone_num, s.email,
             -- 起始期初金额
             (case when s.type='供应商' then ifnull(s.begin_need_pay,0) else ifnull(s.begin_need_get,0) end) begin_need,
-            -- 上期欠款金额
-            (select
+            -- 上期欠款金额（供应商侧自动纳入 V2 委外加工单应付加工费基数）
+            ((select
             ifnull(sum(dh.discount_last_money),0)+ifnull(sum(dh.other_money),0)-ifnull(sum(dh.deposit),0)-abs(ifnull(sum(dh.change_amount),0))
             from jsh_depot_head dh
             where dh.organ_id=s.id
             and dh.type=#{type} and dh.sub_type=#{subType}
+            and dh.status in ('1','2','3')
             and dh.oper_time &lt;= #{beginTime}
-            and ifnull(dh.delete_flag,'0') !='1') preDebtMoney,
+            and ifnull(dh.delete_flag,'0') !='1')
+            + (case when s.type='供应商' then ifnull((select sum(wo.total_process_fee) from erp_outsource_order wo
+               where wo.vendor_id=s.id and wo.is_valid=0
+                 and wo.status in ('ISSUED','PARTIAL_DONE','PARTIAL_COMPLETED','COMPLETED')
+                 and wo.create_time &lt;= #{beginTime}), 0) else 0 end)) preDebtMoney,
             -- 上期退货的欠款金额
             (select
             ifnull(sum(dh.discount_last_money),0)+ifnull(sum(dh.other_money),0)-ifnull(sum(dh.deposit),0)-abs(ifnull(sum(dh.change_amount),0))
             from jsh_depot_head dh
             where dh.organ_id=s.id
             and dh.type=#{typeBack} and dh.sub_type=#{subTypeBack}
+            and dh.status in ('1','2','3')
             and dh.oper_time &lt;= #{beginTime}
             and ifnull(dh.delete_flag,'0') !='1') preReturnDebtMoney,
             -- 上期收款
             (select ifnull(sum(ai.each_amount),0) from jsh_account_item ai
             left join jsh_account_head ah on ai.header_id=ah.id and ifnull(ah.delete_flag,'0') !='1'
-            where ah.organ_id=s.id and ah.type='收款'
+            where ah.organ_id=s.id and ah.type='收款' and ah.status='1'
             and ah.bill_time &lt;= #{beginTime}
             and ifnull(ai.delete_flag,'0') !='1') preBackInMoney,
             -- 上期付款
             (select 0-ifnull(sum(ai.each_amount),0) from jsh_account_item ai
             left join jsh_account_head ah on ai.header_id=ah.id and ifnull(ah.delete_flag,'0') !='1'
-            where ah.organ_id=s.id and ah.type='付款'
+            where ah.organ_id=s.id and ah.type='付款' and ah.status='1'
             and ah.bill_time &lt;= #{beginTime}
             and ifnull(ai.delete_flag,'0') !='1') preBackOutMoney,
-            -- 本期欠款
-            (select
+            -- 本期欠款（供应商侧自动纳入 V2 委外加工单应付加工费基数）
+            ((select
             ifnull(sum(dh.discount_last_money),0)+ifnull(sum(dh.other_money),0)-ifnull(sum(dh.deposit),0)-abs(ifnull(sum(dh.change_amount),0))
             from jsh_depot_head dh
             where dh.organ_id=s.id
             and dh.type=#{type} and dh.sub_type=#{subType}
+            and dh.status in ('1','2','3')
             and dh.oper_time>#{beginTime} and dh.oper_time &lt;= #{endTime}
-            and ifnull(dh.delete_flag,'0') !='1') debtMoney,
+            and ifnull(dh.delete_flag,'0') !='1')
+            + (case when s.type='供应商' then ifnull((select sum(wo.total_process_fee) from erp_outsource_order wo
+               where wo.vendor_id=s.id and wo.is_valid=0
+                 and wo.status in ('ISSUED','PARTIAL_DONE','PARTIAL_COMPLETED','COMPLETED')
+                 and wo.create_time>#{beginTime} and wo.create_time &lt;= #{endTime}), 0) else 0 end)) debtMoney,
             -- 本期退货的欠款金额
             (select
             ifnull(sum(dh.discount_last_money),0)+ifnull(sum(dh.other_money),0)-ifnull(sum(dh.deposit),0)-abs(ifnull(sum(dh.change_amount),0))
             from jsh_depot_head dh
             where dh.organ_id=s.id
             and dh.type=#{typeBack} and dh.sub_type=#{subTypeBack}
+            and dh.status in ('1','2','3')
             and dh.oper_time>#{beginTime} and dh.oper_time &lt;= #{endTime}
             and ifnull(dh.delete_flag,'0') !='1') returnDebtMoney,
             -- 本期收款
             (select ifnull(sum(ai.each_amount),0) from jsh_account_item ai
             left join jsh_account_head ah on ai.header_id=ah.id and ifnull(ah.delete_flag,'0') !='1'
-            where ah.organ_id=s.id and ah.type='收款'
+            where ah.organ_id=s.id and ah.type='收款' and ah.status='1'
             and ah.bill_time>#{beginTime} and ah.bill_time &lt;= #{endTime}
             and ifnull(ai.delete_flag,'0') !='1') backInMoney,
             -- 本期付款
             (select 0-ifnull(sum(ai.each_amount),0) from jsh_account_item ai
             left join jsh_account_head ah on ai.header_id=ah.id and ifnull(ah.delete_flag,'0') !='1'
-            where ah.organ_id=s.id and ah.type='付款'
+            where ah.organ_id=s.id and ah.type='付款' and ah.status='1'
             and ah.bill_time>#{beginTime} and ah.bill_time &lt;= #{endTime}
             and ifnull(ai.delete_flag,'0') !='1') backOutMoney
         from jsh_supplier s
@@ -1001,60 +1013,72 @@
         (select s.id, s.supplier, s.contacts, s.telephone, s.phone_num, s.email,
             -- 起始期初金额
             (case when s.type='供应商' then ifnull(s.begin_need_pay,0) else ifnull(s.begin_need_get,0) end) begin_need,
-            -- 上期欠款金额
-            (select
+            -- 上期欠款金额（供应商侧自动纳入 V2 委外加工单应付加工费基数）
+            ((select
             ifnull(sum(dh.discount_last_money),0)+ifnull(sum(dh.other_money),0)-ifnull(sum(dh.deposit),0)-abs(ifnull(sum(dh.change_amount),0))
             from jsh_depot_head dh
             where dh.organ_id=s.id
             and dh.type=#{type} and dh.sub_type=#{subType}
+            and dh.status in ('1','2','3')
             and dh.oper_time &lt;= #{beginTime}
-            and ifnull(dh.delete_flag,'0') !='1') preDebtMoney,
+            and ifnull(dh.delete_flag,'0') !='1')
+            + (case when s.type='供应商' then ifnull((select sum(wo.total_process_fee) from erp_outsource_order wo
+               where wo.vendor_id=s.id and wo.is_valid=0
+                 and wo.status in ('ISSUED','PARTIAL_DONE','PARTIAL_COMPLETED','COMPLETED')
+                 and wo.create_time &lt;= #{beginTime}), 0) else 0 end)) preDebtMoney,
             -- 上期退货的欠款金额
             (select
             ifnull(sum(dh.discount_last_money),0)+ifnull(sum(dh.other_money),0)-ifnull(sum(dh.deposit),0)-abs(ifnull(sum(dh.change_amount),0))
             from jsh_depot_head dh
             where dh.organ_id=s.id
             and dh.type=#{typeBack} and dh.sub_type=#{subTypeBack}
+            and dh.status in ('1','2','3')
             and dh.oper_time &lt;= #{beginTime}
             and ifnull(dh.delete_flag,'0') !='1') preReturnDebtMoney,
             -- 上期收款
             (select ifnull(sum(ai.each_amount),0) from jsh_account_item ai
             left join jsh_account_head ah on ai.header_id=ah.id and ifnull(ah.delete_flag,'0') !='1'
-            where ah.organ_id=s.id and ah.type='收款'
+            where ah.organ_id=s.id and ah.type='收款' and ah.status='1'
             and ah.bill_time &lt;= #{beginTime}
             and ifnull(ai.delete_flag,'0') !='1') preBackInMoney,
             -- 上期付款
             (select 0-ifnull(sum(ai.each_amount),0) from jsh_account_item ai
             left join jsh_account_head ah on ai.header_id=ah.id and ifnull(ah.delete_flag,'0') !='1'
-            where ah.organ_id=s.id and ah.type='付款'
+            where ah.organ_id=s.id and ah.type='付款' and ah.status='1'
             and ah.bill_time &lt;= #{beginTime}
             and ifnull(ai.delete_flag,'0') !='1') preBackOutMoney,
-            -- 本期欠款
-            (select
+            -- 本期欠款（供应商侧自动纳入 V2 委外加工单应付加工费基数）
+            ((select
             ifnull(sum(dh.discount_last_money),0)+ifnull(sum(dh.other_money),0)-ifnull(sum(dh.deposit),0)-abs(ifnull(sum(dh.change_amount),0))
             from jsh_depot_head dh
             where dh.organ_id=s.id
             and dh.type=#{type} and dh.sub_type=#{subType}
+            and dh.status in ('1','2','3')
             and dh.oper_time>#{beginTime} and dh.oper_time &lt;= #{endTime}
-            and ifnull(dh.delete_flag,'0') !='1') debtMoney,
+            and ifnull(dh.delete_flag,'0') !='1')
+            + (case when s.type='供应商' then ifnull((select sum(wo.total_process_fee) from erp_outsource_order wo
+               where wo.vendor_id=s.id and wo.is_valid=0
+                 and wo.status in ('ISSUED','PARTIAL_DONE','PARTIAL_COMPLETED','COMPLETED')
+                 and wo.create_time>#{beginTime} and wo.create_time &lt;= #{endTime}), 0) else 0 end)) debtMoney,
             -- 本期退货的欠款金额
             (select
             ifnull(sum(dh.discount_last_money),0)+ifnull(sum(dh.other_money),0)-ifnull(sum(dh.deposit),0)-abs(ifnull(sum(dh.change_amount),0))
             from jsh_depot_head dh
             where dh.organ_id=s.id
             and dh.type=#{typeBack} and dh.sub_type=#{subTypeBack}
+            and dh.status in ('1','2','3')
             and dh.oper_time>#{beginTime} and dh.oper_time &lt;= #{endTime}
             and ifnull(dh.delete_flag,'0') !='1') returnDebtMoney,
             -- 本期收款
             (select ifnull(sum(ai.each_amount),0) from jsh_account_item ai
             left join jsh_account_head ah on ai.header_id=ah.id and ifnull(ah.delete_flag,'0') !='1'
-            where ah.organ_id=s.id and ah.type='收款'
+            where ah.organ_id=s.id and ah.type='收款' and ah.status='1'
             and ah.bill_time>#{beginTime} and ah.bill_time &lt;= #{endTime}
             and ifnull(ai.delete_flag,'0') !='1') backInMoney,
             -- 本期付款
             (select 0-ifnull(sum(ai.each_amount),0) from jsh_account_item ai
             left join jsh_account_head ah on ai.header_id=ah.id and ifnull(ah.delete_flag,'0') !='1'
-            where ah.organ_id=s.id and ah.type='付款'
+            where ah.organ_id=s.id and ah.type='付款' and ah.status='1'
             and ah.bill_time>#{beginTime} and ah.bill_time &lt;= #{endTime}
             and ifnull(ai.delete_flag,'0') !='1') backOutMoney
         from jsh_supplier s
