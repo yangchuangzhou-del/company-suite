@@ -170,9 +170,6 @@ public class SupplierService {
     @Transactional(value = "transactionManager", rollbackFor = Exception.class)
     public int updateSupplier(JSONObject obj, HttpServletRequest request)throws Exception {
         Supplier supplier = JSONObject.parseObject(obj.toJSONString(), Supplier.class);
-        if(supplier.getBeginNeedPay() == null) {
-            supplier.setBeginNeedPay(BigDecimal.ZERO);
-        }
         if(supplier.getBeginNeedGet() == null) {
             supplier.setBeginNeedGet(BigDecimal.ZERO);
         }
@@ -416,7 +413,7 @@ public class SupplierService {
         Map<String, Object> map = new HashMap<>();
         BigDecimal needDebt = BigDecimal.ZERO;
         if("供应商".equals(supplier.getType())) {
-            needDebt = supplier.getBeginNeedPay();
+            needDebt = BigDecimal.ZERO;
         } else if("客户".equals(supplier.getType())) {
             needDebt = supplier.getBeginNeedGet();
         }
@@ -469,15 +466,11 @@ public class SupplierService {
                 s.setTelephone(ExcelUtils.getContent(src, i, 2));
                 s.setPhoneNum(ExcelUtils.getContent(src, i, 3));
                 s.setEmail(ExcelUtils.getContent(src, i, 4));
-                s.setFax(ExcelUtils.getContent(src, i, 5));
-                s.setBeginNeedPay(parseBigDecimalEx(ExcelUtils.getContent(src, i, 6)));
                 s.setTaxNum(ExcelUtils.getContent(src, i, 7));
-                s.setTaxRate(parseBigDecimalEx(ExcelUtils.getContent(src, i, 8)));
                 s.setBankName(ExcelUtils.getContent(src, i, 9));
                 s.setAccountNumber(ExcelUtils.getContent(src, i, 10));
                 s.setAddress(ExcelUtils.getContent(src, i, 11));
                 s.setDescription(ExcelUtils.getContent(src, i, 12));
-                s.setSort(ExcelUtils.getContent(src, i, 13));
                 s.setCreator(userInfo==null?null:userInfo.getId());
                 s.setEnabled("1".equals(enabled));
                 sList.add(s);
@@ -505,15 +498,12 @@ public class SupplierService {
                 s.setTelephone(ExcelUtils.getContent(src, i, 2));
                 s.setPhoneNum(ExcelUtils.getContent(src, i, 3));
                 s.setEmail(ExcelUtils.getContent(src, i, 4));
-                s.setFax(ExcelUtils.getContent(src, i, 5));
                 s.setBeginNeedGet(parseBigDecimalEx(ExcelUtils.getContent(src, i, 6)));
                 s.setTaxNum(ExcelUtils.getContent(src, i, 7));
-                s.setTaxRate(parseBigDecimalEx(ExcelUtils.getContent(src, i, 8)));
                 s.setBankName(ExcelUtils.getContent(src, i, 9));
                 s.setAccountNumber(ExcelUtils.getContent(src, i, 10));
                 s.setAddress(ExcelUtils.getContent(src, i, 11));
                 s.setDescription(ExcelUtils.getContent(src, i, 12));
-                s.setSort(ExcelUtils.getContent(src, i, 13));
                 s.setCreator(userInfo==null?null:userInfo.getId());
                 s.setEnabled("1".equals(enabled));
                 sList.add(s);
@@ -542,7 +532,6 @@ public class SupplierService {
                 s.setPhoneNum(ExcelUtils.getContent(src, i, 3));
                 s.setEmail(ExcelUtils.getContent(src, i, 4));
                 s.setDescription(ExcelUtils.getContent(src, i, 5));
-                s.setSort(ExcelUtils.getContent(src, i, 6));
                 s.setCreator(userInfo==null?null:userInfo.getId());
                 s.setEnabled("1".equals(enabled));
                 sList.add(s);
@@ -639,19 +628,19 @@ public class SupplierService {
                 objs[2] = s.getTelephone();
                 objs[3] = s.getPhoneNum();
                 objs[4] = s.getEmail();
-                objs[5] = s.getFax();
+                objs[5] = "";
                 if(("客户").equals(s.getType())) {
                     objs[6] = s.getBeginNeedGet() == null? "" : s.getBeginNeedGet().setScale(2,BigDecimal.ROUND_HALF_UP);
                 } else if(("供应商").equals(s.getType())) {
-                    objs[6] = s.getBeginNeedPay() == null? "" : s.getBeginNeedPay().setScale(2,BigDecimal.ROUND_HALF_UP);
+                    objs[6] = "";
                 }
                 objs[7] = s.getTaxNum();
-                objs[8] = s.getTaxRate() == null? "" : s.getTaxRate().setScale(2,BigDecimal.ROUND_HALF_UP);
+                objs[8] = "";
                 objs[9] = s.getBankName();
                 objs[10] = s.getAccountNumber();
                 objs[11] = s.getAddress();
                 objs[12] = s.getDescription();
-                objs[13] = s.getSort();
+                objs[13] = "";
                 objs[14] = s.getEnabled() ? "1" : "0";
                 objects.add(objs);
             }

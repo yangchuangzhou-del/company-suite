@@ -1,11 +1,14 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { getToken } from '@/api/http'
+import { loadPermissions, hasMenuPrefix } from '@/stores/auth'
 import AppLayout from '@/layouts/AppLayout.vue'
 
 export const NAV_GROUPS = [
   {
     key: 'dashboard',
     title: '工作台',
+    permPrefix: '',
     items: [
       { path: '/dashboard', title: '首页概览', icon: 'Odometer' }
     ]
@@ -13,9 +16,11 @@ export const NAV_GROUPS = [
   {
     key: 'production',
     title: '生产管理',
+    permPrefix: '0106',
     items: [
       { path: '/production/bom', title: 'BOM 表清单', icon: 'Document' },
       { path: '/production/materials', title: '物料中心', icon: 'Box' },
+      { path: '/production/semi', title: '半成品中心', icon: 'Cpu' },
       { path: '/production/plans', title: '生产计划', icon: 'Calendar' },
       { path: '/production/outsource', title: '委外加工单', icon: 'Operation' },
       { path: '/production/qc', title: '质检管理', icon: 'CircleCheck' }
@@ -24,29 +29,34 @@ export const NAV_GROUPS = [
   {
     key: 'purchase',
     title: '采购管理',
+    permPrefix: '0101',
     items: [
       { path: '/purchase/apply', title: '请购单', icon: 'Tickets' },
       { path: '/purchase/orders', title: '采购订单', icon: 'ShoppingCart' },
-      { path: '/purchase/in', title: '采购入库', icon: 'Download' },
       { path: '/purchase/back', title: '采购退货', icon: 'RefreshLeft' },
-      { path: '/purchase/suppliers', title: '供应商管理', icon: 'OfficeBuilding' }
+      { path: '/purchase/suppliers', title: '合作伙伴', icon: 'OfficeBuilding' }
     ]
   },
   {
     key: 'warehouse',
     title: '仓库管理',
+    permPrefix: '0801',
     items: [
       { path: '/warehouse/depots', title: '仓库列表', icon: 'House' },
       { path: '/warehouse/locations', title: '货架管理', icon: 'Grid' },
-      { path: '/warehouse/other-in', title: '入库记录', icon: 'BottomRight' },
-      { path: '/warehouse/other-out', title: '出库记录', icon: 'TopRight' },
+      { path: '/warehouse/real-stock', title: '实时库存', icon: 'DataLine' },
+      { path: '/warehouse/stock-warning', title: '库存预警', icon: 'Warning' },
+      { path: '/warehouse/other-in', title: '入库管理', icon: 'BottomRight' },
+      { path: '/warehouse/other-out', title: '出库管理', icon: 'TopRight' },
       { path: '/warehouse/allocation', title: '仓库调拨', icon: 'Sort' },
-      { path: '/warehouse/assemble', title: '组装加工单', icon: 'Files' }
+      { path: '/warehouse/assemble', title: '组装加工单', icon: 'Files' },
+      { path: '/warehouse/disassemble', title: '拆卸单', icon: 'Scissor' }
     ]
   },
   {
     key: 'sales',
     title: '销售管理',
+    permPrefix: '0301',
     items: [
       { path: '/sales/orders', title: '销售订单', icon: 'Notebook' },
       { path: '/sales/out', title: '销售出库', icon: 'Upload' },
@@ -57,6 +67,7 @@ export const NAV_GROUPS = [
   {
     key: 'material',
     title: '商品管理',
+    permPrefix: '0603',
     items: [
       { path: '/material/list', title: '商品列表', icon: 'Goods' },
       { path: '/material/categories', title: '商品类别', icon: 'FolderOpened' },
@@ -67,6 +78,7 @@ export const NAV_GROUPS = [
   {
     key: 'finance',
     title: '财务管理',
+    permPrefix: '0704',
     items: [
       { path: '/finance/accounts', title: '资金账户与流水', icon: 'Wallet' },
       { path: '/finance/money-in', title: '应收与客户收款', icon: 'Coin' },
@@ -77,25 +89,21 @@ export const NAV_GROUPS = [
   {
     key: 'report',
     title: '报表查询',
+    permPrefix: '0401',
     items: [
-      { path: '/report/material-stock', title: '实时库存', icon: 'DataLine' },
-      { path: '/report/stock-warning', title: '库存预警', icon: 'Warning' },
+      { path: '/report/material-stock', title: '库存货值统计', icon: 'DataLine' },
       { path: '/report/in-out-stock', title: '进销存统计', icon: 'TrendCharts' },
       { path: '/report/buy-in', title: '采购统计', icon: 'Histogram' },
       { path: '/report/sale-out', title: '销售统计', icon: 'DataAnalysis' },
       { path: '/report/vendor-account', title: '供应商对账', icon: 'DocumentChecked' },
       { path: '/report/customer-account', title: '客户对账', icon: 'UserFilled' },
-      { path: '/report/account', title: '账户统计', icon: 'PieChart' },
-      { path: '/report/in-detail', title: '入库明细', icon: 'List' },
-      { path: '/report/out-detail', title: '出库明细', icon: 'Tickets' },
-      { path: '/report/allocation-detail', title: '调拨明细', icon: 'Switch' },
-      { path: '/report/in-count', title: '入库汇总', icon: 'Collection' },
-      { path: '/report/out-count', title: '出库汇总', icon: 'Files' }
+      { path: '/report/account', title: '账户统计', icon: 'PieChart' }
     ]
   },
   {
     key: 'system',
     title: '系统管理',
+    permPrefix: '0001',
     items: [
       { path: '/system/users', title: '用户管理', icon: 'Avatar' },
       { path: '/system/roles', title: '角色管理', icon: 'Key' },
@@ -126,6 +134,7 @@ const routes = [
       // Production
       { path: 'production/bom', name: 'BomList', component: () => import('@/views/production/BomListView.vue'), meta: { title: 'BOM 表清单', group: '生产管理' } },
       { path: 'production/materials', name: 'MaterialPool', component: () => import('@/views/production/MaterialPoolView.vue'), meta: { title: '物料中心', group: '生产管理' } },
+      { path: 'production/semi', name: 'SemiProducts', component: () => import('@/views/production/SemiProductView.vue'), meta: { title: '半成品中心', group: '生产管理' } },
       { path: 'production/plans', name: 'ProductionPlans', component: () => import('@/views/production/ProductionPlanView.vue'), meta: { title: '生产计划', group: '生产管理' } },
       { path: 'production/outsource', name: 'OutsourceOrders', component: () => import('@/views/production/OutsourceOrderView.vue'), meta: { title: '委外加工单', group: '生产管理' } },
       { path: 'production/qc', name: 'QualityInspection', component: () => import('@/views/production/QualityInspectionView.vue'), meta: { title: '质检管理', group: '生产管理' } },
@@ -133,17 +142,20 @@ const routes = [
       // Purchase
       { path: 'purchase/apply', name: 'PurchaseApply', component: () => import('@/views/purchase/PurchaseApplyView.vue'), meta: { title: '请购单', group: '采购管理' } },
       { path: 'purchase/orders', name: 'PurchaseOrders', component: () => import('@/views/purchase/PurchaseOrderView.vue'), meta: { title: '采购订单', group: '采购管理' } },
-      { path: 'purchase/in', name: 'PurchaseIn', component: () => import('@/views/purchase/PurchaseInView.vue'), meta: { title: '采购入库', group: '采购管理' } },
+      { path: 'purchase/in', redirect: '/warehouse/other-in' },
       { path: 'purchase/back', name: 'PurchaseBack', component: () => import('@/views/purchase/PurchaseBackView.vue'), meta: { title: '采购退货', group: '采购管理' } },
-      { path: 'purchase/suppliers', name: 'Suppliers', component: () => import('@/views/purchase/SupplierView.vue'), meta: { title: '供应商管理', group: '采购管理' } },
+      { path: 'purchase/suppliers', name: 'Suppliers', component: () => import('@/views/purchase/SupplierView.vue'), meta: { title: '合作伙伴', group: '采购管理' } },
 
       // Warehouse
       { path: 'warehouse/depots', name: 'Depots', component: () => import('@/views/warehouse/DepotListView.vue'), meta: { title: '仓库列表', group: '仓库管理' } },
       { path: 'warehouse/locations', name: 'DepotLocations', component: () => import('@/views/warehouse/DepotLocationView.vue'), meta: { title: '货架管理', group: '仓库管理' } },
-      { path: 'warehouse/other-in', name: 'OtherIn', component: () => import('@/views/warehouse/StockVoucherView.vue'), props: { mode: 'OTHER_IN' }, meta: { title: '入库记录', group: '仓库管理' } },
-      { path: 'warehouse/other-out', name: 'OtherOut', component: () => import('@/views/warehouse/StockVoucherView.vue'), props: { mode: 'OTHER_OUT' }, meta: { title: '出库记录', group: '仓库管理' } },
+      { path: 'warehouse/real-stock', name: 'WarehouseRealStock', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'WAREHOUSE_REAL_STOCK' }, meta: { title: '实时库存', group: '仓库管理' } },
+      { path: 'warehouse/stock-warning', name: 'WarehouseStockWarning', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'STOCK_WARNING' }, meta: { title: '库存预警', group: '仓库管理' } },
+      { path: 'warehouse/other-in', name: 'OtherIn', component: () => import('@/views/warehouse/StockVoucherView.vue'), props: { mode: 'OTHER_IN' }, meta: { title: '入库管理', group: '仓库管理' } },
+      { path: 'warehouse/other-out', name: 'OtherOut', component: () => import('@/views/warehouse/StockVoucherView.vue'), props: { mode: 'OTHER_OUT' }, meta: { title: '出库管理', group: '仓库管理' } },
       { path: 'warehouse/allocation', name: 'Allocation', component: () => import('@/views/warehouse/StockVoucherView.vue'), props: { mode: 'ALLOCATION' }, meta: { title: '仓库调拨', group: '仓库管理' } },
       { path: 'warehouse/assemble', name: 'Assemble', component: () => import('@/views/warehouse/StockVoucherView.vue'), props: { mode: 'ASSEMBLE' }, meta: { title: '组装加工单', group: '仓库管理' } },
+      { path: 'warehouse/disassemble', name: 'Disassemble', component: () => import('@/views/warehouse/StockVoucherView.vue'), props: { mode: 'DISASSEMBLE' }, meta: { title: '拆卸单', group: '仓库管理' } },
 
       // Sales
       { path: 'sales/orders', name: 'SaleOrders', component: () => import('@/views/sales/SaleOrderView.vue'), meta: { title: '销售订单', group: '销售管理' } },
@@ -163,20 +175,14 @@ const routes = [
       { path: 'finance/money-out', name: 'FinanceMoneyOut', component: () => import('@/views/finance/FinanceBillView.vue'), props: { mode: 'MONEY_OUT' }, meta: { title: '应付与供应商付款', group: '财务管理' } },
       { path: 'finance/item-out', name: 'FinanceItemOut', component: () => import('@/views/finance/FinanceBillView.vue'), props: { mode: 'ITEM_OUT' }, meta: { title: '费用与其它收支', group: '财务管理' } },
 
-      // Reports (13 reports)
-      { path: 'report/material-stock', name: 'RptMaterialStock', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'MATERIAL_STOCK' }, meta: { title: '实时库存', group: '报表查询' } },
-      { path: 'report/stock-warning', name: 'RptStockWarning', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'STOCK_WARNING' }, meta: { title: '库存预警', group: '报表查询' } },
+      // Reports (7 core analytical & financial reports)
+      { path: 'report/material-stock', name: 'RptMaterialStock', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'MATERIAL_STOCK' }, meta: { title: '库存货值统计', group: '报表查询' } },
       { path: 'report/in-out-stock', name: 'RptInOutStock', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'IN_OUT_STOCK' }, meta: { title: '进销存统计', group: '报表查询' } },
       { path: 'report/buy-in', name: 'RptBuyIn', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'BUY_IN' }, meta: { title: '采购统计', group: '报表查询' } },
       { path: 'report/sale-out', name: 'RptSaleOut', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'SALE_OUT' }, meta: { title: '销售统计', group: '报表查询' } },
       { path: 'report/vendor-account', name: 'RptVendorAccount', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'VENDOR_ACCOUNT' }, meta: { title: '供应商对账', group: '报表查询' } },
       { path: 'report/customer-account', name: 'RptCustomerAccount', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'CUSTOMER_ACCOUNT' }, meta: { title: '客户对账', group: '报表查询' } },
       { path: 'report/account', name: 'RptAccount', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'ACCOUNT_REPORT' }, meta: { title: '账户统计', group: '报表查询' } },
-      { path: 'report/in-detail', name: 'RptInDetail', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'IN_DETAIL' }, meta: { title: '入库明细', group: '报表查询' } },
-      { path: 'report/out-detail', name: 'RptOutDetail', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'OUT_DETAIL' }, meta: { title: '出库明细', group: '报表查询' } },
-      { path: 'report/allocation-detail', name: 'RptAllocationDetail', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'ALLOCATION_DETAIL' }, meta: { title: '调拨明细', group: '报表查询' } },
-      { path: 'report/in-count', name: 'RptInCount', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'IN_MATERIAL_COUNT' }, meta: { title: '入库汇总', group: '报表查询' } },
-      { path: 'report/out-count', name: 'RptOutCount', component: () => import('@/views/report/ReportCenterView.vue'), props: { reportKey: 'OUT_MATERIAL_COUNT' }, meta: { title: '出库汇总', group: '报表查询' } },
 
       // System (8 pages)
       { path: 'system/users', name: 'SysUsers', component: () => import('@/views/system/SystemModuleView.vue'), props: { moduleKey: 'USER' }, meta: { title: '用户管理', group: '系统管理' } },
@@ -197,12 +203,25 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach((to) => {
+const PATH_PERM_MAP = new Map()
+for (const g of NAV_GROUPS) {
+  for (const it of g.items) {
+    PATH_PERM_MAP.set(it.path, it.permPrefix || g.permPrefix || '')
+  }
+}
+
+router.beforeEach(async (to) => {
   if (to.meta?.public) {
     return true
   }
   if (!getToken()) {
     return { path: '/login', query: { redirect: to.fullPath } }
+  }
+  await loadPermissions()
+  const reqPerm = PATH_PERM_MAP.get(to.path)
+  if (reqPerm && !hasMenuPrefix(reqPerm)) {
+    ElMessage.warning('当前账号无权限访问该页面')
+    return { path: '/dashboard' }
   }
   return true
 })

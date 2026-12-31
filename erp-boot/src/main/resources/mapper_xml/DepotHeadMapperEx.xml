@@ -913,7 +913,7 @@
         select *, (preBackInMoney+preBackOutMoney) as preBackMoney, (backInMoney+backOutMoney) as backMoney from
         (select s.id, s.supplier, s.contacts, s.telephone, s.phone_num, s.email,
             -- 起始期初金额
-            (case when s.type='供应商' then ifnull(s.begin_need_pay,0) else ifnull(s.begin_need_get,0) end) begin_need,
+            (case when s.type='供应商' then 0 else ifnull(s.begin_need_get,0) end) begin_need,
             -- 上期欠款金额（供应商侧自动纳入 V2 委外加工单应付加工费基数）
             ((select
             ifnull(sum(dh.discount_last_money),0)+ifnull(sum(dh.other_money),0)-ifnull(sum(dh.deposit),0)-abs(ifnull(sum(dh.change_amount),0))
@@ -1012,7 +1012,7 @@
         select count(1) from
         (select s.id, s.supplier, s.contacts, s.telephone, s.phone_num, s.email,
             -- 起始期初金额
-            (case when s.type='供应商' then ifnull(s.begin_need_pay,0) else ifnull(s.begin_need_get,0) end) begin_need,
+            (case when s.type='供应商' then 0 else ifnull(s.begin_need_get,0) end) begin_need,
             -- 上期欠款金额（供应商侧自动纳入 V2 委外加工单应付加工费基数）
             ((select
             ifnull(sum(dh.discount_last_money),0)+ifnull(sum(dh.other_money),0)-ifnull(sum(dh.deposit),0)-abs(ifnull(sum(dh.change_amount),0))
@@ -1107,7 +1107,7 @@
         select sum(begin_need) begin_need, sum(preDebtMoney) preDebtMoney, sum(preReturnDebtMoney) preReturnDebtMoney, sum(preBackInMoney+preBackOutMoney) preBackMoney,
                sum(debtMoney) debtMoney, sum(returnDebtMoney) returnDebtMoney, sum(backInMoney+backOutMoney) backMoney from
         (select s.id,
-            (case when s.type='供应商' then ifnull(s.begin_need_pay,0) else ifnull(s.begin_need_get,0) end) begin_need,
+            (case when s.type='供应商' then 0 else ifnull(s.begin_need_get,0) end) begin_need,
             (select
             ifnull(sum(dh.discount_last_money),0)+ifnull(sum(dh.other_money),0)-ifnull(sum(dh.deposit),0)-abs(ifnull(sum(dh.change_amount),0))
             from jsh_depot_head dh

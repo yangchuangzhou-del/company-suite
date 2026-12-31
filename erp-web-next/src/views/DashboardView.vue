@@ -18,7 +18,7 @@
       <div class="kpi-card" @click="$router.push('/production/bom')">
         <div class="kpi-label">BOM 配方清单</div>
         <div class="kpi-value num">{{ stats.bomCount }}</div>
-        <div class="kpi-hint">单套成本与出厂价统一核算</div>
+        <div class="kpi-hint">单套物料清单与版本管理</div>
       </div>
       <div class="kpi-card" @click="$router.push('/production/outsource')">
         <div class="kpi-label">委外加工单</div>
@@ -74,9 +74,9 @@
             <div class="quick-name">生产计划与整包请购</div>
             <div class="quick-desc">按 BOM 与供应商 MPQ 计算净缺口并生成请购单</div>
           </div>
-          <div class="quick-item" @click="$router.push('/purchase/in')">
-            <div class="quick-name">采购入库审核</div>
-            <div class="quick-desc">按审核状态筛选待审单据，批量入库不覆盖已审数据</div>
+          <div class="quick-item" @click="$router.push('/warehouse/other-in')">
+            <div class="quick-name">入库审核上架</div>
+            <div class="quick-desc">统一处理采购到货、委外完工与手工入库审核上架</div>
           </div>
           <div class="quick-item" @click="$router.push('/warehouse/locations')">
             <div class="quick-name">仓库货架管理</div>

@@ -6,32 +6,151 @@
         <p class="page-subtitle">选择 BOM 与套数，自动按实时库存与供应商最小包装（MPQ）核算净缺口并生成请购单</p>
       </div>
       <div class="filter-right">
+        <el-input v-model="filters.q" placeholder="搜单号 / 计划名称 / BOM / 商品" clearable style="width: 215px;" @keyup.enter="onSearch" @clear="onSearch" />
+        <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 118px;" @change="onSearch">
+          <el-option label="全部状态" value="" />
+          <el-option label="待生产" value="PENDING" />
+          <el-option label="生产中" value="IN_PROGRESS" />
+          <el-option label="已完工" value="COMPLETED" />
+          <el-option label="已取消" value="CANCELLED" />
+        </el-select>
+        <el-date-picker v-model="filters.dateRange" type="daterange" value-format="YYYY-MM-DD" range-separator="~" start-placeholder="开始日期" end-placeholder="结束日期" style="width: 225px;" @change="onSearch" />
+        <ValiditySelect v-model="validity" @change="onSearch" />
         <el-button @click="loadPlans">刷新</el-button>
-        <el-button type="primary" @click="openCreateDrawer">新增生产计划</el-button>
+        <el-button type="primary" @click="openCreateDrawer">+ 新增生产计划</el-button>
       </div>
     </div>
 
     <div class="surface-card">
       <el-table :data="plans" v-loading="loading" empty-text="暂无生产计划">
-        <el-table-column prop="plan_no" label="计划单号" width="160">
-          <template #default="{ row }"><span class="mono-code">{{ row.plan_no }}</span></template>
+        <el-table-column type="index" label="#" width="46" align="center" />
+        <el-table-column prop="plan_no" label="计划单号" width="175">
+          <template #default="{ row }">
+            <span class="mono-code">{{ row.plan_no }}</span>
+            <span v-if="isRowInvalid(row)" class="status-pill" style="margin-left: 6px;"><span class="status-dot danger" />已失效</span>
+          </template>
         </el-table-column>
         <el-table-column prop="plan_name" label="计划名称" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="bom_name" label="关联 BOM" min-width="130" show-overflow-tooltip />
+        <el-table-column prop="apply_bill_no" label="关联请购单" width="165">
+          <template #default="{ row }">
+            <el-button v-if="row.apply_bill_no" link class="mono-code" @click="$router.push('/purchase/apply')">{{ row.apply_bill_no }}</el-button>
+            <span v-else style="color: #a1a1aa;">-</span>
+          </template>
+        </el-table-column>
         <el-table-column label="计划套数" width="95" align="right">
           <template #default="{ row }">{{ fmtNum(row.plan_qty) }} 套</template>
         </el-table-column>
-        <el-table-column label="预估料费" width="120" align="right">
-          <template #default="{ row }">¥{{ fmtMoney(row.total_cost, 2) }}</template>
-        </el-table-column>
-        <el-table-column prop="apply_bill_no" label="关联请购单" width="165">
+        <el-table-column label="预估料费" width="135" align="right">
           <template #default="{ row }">
-            <span class="mono-code">{{ row.apply_bill_no || '-' }}</span>
+            <div class="tabular-nums"><b>¥{{ fmtMoney(row.total_est_cost ?? row.total_cost ?? 0, 2) }}</b></div>
+            <div v-if="row.unit_bom_cost" style="font-size: 11px; color: #71717a;">单套 ¥{{ fmtMoney(row.unit_bom_cost, 4) }}</div>
           </template>
         </el-table-column>
-        <el-table-column prop="create_time" label="创建时间" width="160" />
+        <el-table-column label="计划状态" width="116" align="center">
+          <template #header>
+            <el-tooltip placement="top" :show-after="120" effect="dark">
+              <template #content>
+                <div style="line-height: 1.7; max-width: 380px;">
+                  <div style="font-weight: 600; margin-bottom: 4px;">生产计划状态流转规则（支持 1 计划 → 多委外单）</div>
+                  <div>① <b>待生产</b> → 发起第 1 条委外加工单 → 自动变为 <b>生产中</b></div>
+                  <div>② <b>生产中</b> → 支持继续拆出多条委外单（分厂并行 / 半成品→成品多工序）</div>
+                  <div>③ <b>已完工</b> → 所有委外单均完工，且目标为最终成品的累计完工数 ≥ 计划套数时自动完工（纯半成品计划可手工确认完工）</div>
+                  <div>④ <b>回退 / 取消</b> → FQC 成品拒收导致成品数不足自动回退 <b>生产中</b>；无已发料/已完工委外单时才允许置为 <b>已取消</b></div>
+                </div>
+              </template>
+              <span style="cursor: help; border-bottom: 1px dashed #a1a1aa;">计划状态 ?</span>
+            </el-tooltip>
+          </template>
+          <template #default="{ row }">
+            <el-tooltip placement="top" :show-after="180" effect="dark">
+              <template #content>
+                <div style="line-height: 1.65;">
+                  <div>当前状态：<b>{{ { PENDING: '待生产', IN_PROGRESS: '生产中', COMPLETED: '已完工', CANCELLED: '已取消' }[row.status] || row.status || '待生产' }}</b></div>
+                  <div v-if="row.outsource_wo_nos?.length">关联委外单 ({{ row.outsource_wo_nos.length }})：{{ row.outsource_wo_nos.join('、') }}</div>
+                  <div v-else>尚未发起委外加工单</div>
+                  <div style="opacity: 0.85; margin-top: 2px;">支持拆出多条委外单：半成品工序完工保持「生产中」，成品完工达标自动「已完工」</div>
+                </div>
+              </template>
+              <span class="status-pill" style="cursor: help;">
+                <span class="status-dot" :class="row.status === 'COMPLETED' ? 'ok' : row.status === 'CANCELLED' ? 'danger' : 'warn'" />
+                {{ { PENDING: '待生产', IN_PROGRESS: '生产中', COMPLETED: '已完工', CANCELLED: '已取消' }[row.status] || row.status || '待生产' }}
+              </span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+        <el-table-column prop="bom_name" label="关联 BOM" min-width="130" show-overflow-tooltip />
+        <el-table-column prop="create_time" label="创建时间" width="155" />
+        <el-table-column label="操作" width="235" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-button link @click="openDetailDrawer(row.id)">详情</el-button>
+            <template v-if="!isRowInvalid(row)">
+              <el-dropdown trigger="click" @command="(st) => changePlanStatus(row.id, st)" style="margin: 0 8px;">
+                <el-button link>状态</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="PENDING">待生产</el-dropdown-item>
+                    <el-dropdown-item command="IN_PROGRESS">生产中</el-dropdown-item>
+                    <el-dropdown-item command="COMPLETED">已完工</el-dropdown-item>
+                    <el-dropdown-item command="CANCELLED">已取消</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+              <el-button
+                v-if="!['COMPLETED', 'CANCELLED'].includes(String(row.status || '').toUpperCase())"
+                link
+                @click="$router.push({ path: '/production/outsource', query: { planId: row.id } })"
+              >发起委外</el-button>
+              <el-popconfirm title="确认将该生产计划置为失效吗？" @confirm="invalidatePlan(row.id)">
+                <template #reference>
+                  <el-button link type="danger">失效</el-button>
+                </template>
+              </el-popconfirm>
+            </template>
+            <span v-else style="color: #a1a1aa; font-size: 12px;">已失效</span>
+          </template>
+        </el-table-column>
       </el-table>
+
+      <div style="display: flex; justify-content: flex-end; margin-top: 14px;">
+        <el-pagination
+          v-model:current-page="pagination.page"
+          v-model:page-size="pagination.size"
+          :page-sizes="[20, 50, 100]"
+          :total="pagination.total"
+          layout="total, sizes, prev, pager, next"
+          @current-change="loadPlans"
+          @size-change="onSearch"
+        />
+      </div>
     </div>
+
+    <!-- 生产计划详情抽屉 -->
+    <el-drawer v-model="detailVisible" :title="detailPlan ? `生产计划详情 — ${detailPlan.plan_no}` : '计划详情'" size="76%">
+      <div v-loading="detailLoading">
+        <template v-if="detailPlan">
+          <el-descriptions :column="3" border size="small" style="margin-bottom: 14px;">
+            <el-descriptions-item label="计划单号">{{ detailPlan.plan_no }}</el-descriptions-item>
+            <el-descriptions-item label="计划名称">{{ detailPlan.plan_name }}</el-descriptions-item>
+            <el-descriptions-item label="关联 BOM">{{ detailPlan.bom_name }}</el-descriptions-item>
+            <el-descriptions-item label="计划套数">{{ detailPlan.plan_qty }} 套</el-descriptions-item>
+            <el-descriptions-item label="预估料费">¥{{ fmtMoney(detailPlan.total_est_cost ?? detailPlan.total_cost ?? 0, 2) }}</el-descriptions-item>
+            <el-descriptions-item label="关联请购单">{{ detailPlan.apply_bill_no || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="备注" :span="3">{{ detailPlan.notes || '-' }}</el-descriptions-item>
+          </el-descriptions>
+          <el-table :data="detailItems" size="small">
+            <el-table-column prop="part_name" label="物料名称" min-width="130" />
+            <el-table-column prop="spec" label="规格" min-width="140" show-overflow-tooltip />
+            <el-table-column prop="designator" label="位号" width="95" show-overflow-tooltip />
+            <el-table-column prop="supplier_name" label="供应商" width="115" show-overflow-tooltip />
+            <el-table-column prop="unit_qty" label="单套" width="65" align="right" />
+            <el-table-column prop="req_qty" label="需求总数" width="85" align="right" />
+            <el-table-column label="单价" width="95" align="right"><template #default="{ row }">¥{{ fmtMoney(row.unit_price, 6) }}</template></el-table-column>
+            <el-table-column label="小计" width="115" align="right"><template #default="{ row }">¥{{ fmtMoney(row.subtotal_amount, 6) }}</template></el-table-column>
+          </el-table>
+          <AuditMetaBar :record="detailPlan" />
+        </template>
+      </div>
+    </el-drawer>
 
     <!-- 新增生产计划与整包请购预览抽屉 -->
     <el-drawer v-model="createVisible" title="新增生产计划（实时库存与 MPQ 整包核算）" size="82%">
@@ -70,8 +189,8 @@
           <div class="sum-val num">¥{{ fmtMoney(previewSummary.unitCost, 4) }}</div>
         </div>
         <div class="sum-box">
-          <div class="sum-lbl">净缺口整包请购金额</div>
-          <div class="sum-val num">¥{{ fmtMoney(previewSummary.netPurchaseCost, 2) }}</div>
+          <div class="sum-lbl">最小购买请购金额</div>
+          <div class="sum-val num">¥{{ fmtMoney(previewSummary.minPurchaseCost, 2) }}</div>
         </div>
       </div>
 
@@ -98,7 +217,7 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="建议整包请购" width="135" align="right">
+        <el-table-column label="最小购买数量" width="140" align="right">
           <template #default="{ row }">
             <template v-if="row.calc_buy_qty > 0">
               <b>{{ row.calc_buy_qty }}</b>
@@ -121,11 +240,8 @@
 
       <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;">
         <el-button @click="createVisible = false">取消</el-button>
-        <el-button :disabled="!selectedBom" :loading="submitting" @click="submitPlan('FULL_REQ')">
-          按所需总量整包请购 (¥{{ fmtMoney(previewSummary.fullBuyCost, 2) }})
-        </el-button>
-        <el-button type="primary" :disabled="!selectedBom" :loading="submitting" @click="submitPlan('NET_SHORTAGE')">
-          按净缺口整包生成请购单 (¥{{ fmtMoney(previewSummary.netPurchaseCost, 2) }})
+        <el-button type="primary" :disabled="!selectedBom" :loading="submitting" @click="submitPlan">
+          按最小购买数量生成请购单 (¥{{ fmtMoney(previewSummary.minPurchaseCost, 2) }})
         </el-button>
       </div>
     </el-drawer>
@@ -136,8 +252,18 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { apiHttp, fmtMoney, fmtNum } from '@/api/http'
+import { isRowInvalid } from '@/api/erpList'
+import ValiditySelect from '@/components/ValiditySelect.vue'
+import AuditMetaBar from '@/components/AuditMetaBar.vue'
 
 const loading = ref(false)
+const validity = ref('0')
+const pagination = reactive({ page: 1, size: 20, total: 0 })
+const filters = reactive({ q: '', status: '', dateRange: [] })
+const detailVisible = ref(false)
+const detailLoading = ref(false)
+const detailPlan = ref(null)
+const detailItems = ref([])
 const bomLoading = ref(false)
 const submitting = ref(false)
 const plans = ref([])
@@ -165,6 +291,13 @@ function calcMpq(need, pq, moq) {
   return { buy: b, packs, surplus: Math.max(0, b - need) }
 }
 
+const FEE_ONLY_EXACT = new Set(['人工', '人工费', '贴片', '贴片费', '加工费', '加工制费', '组装', '组装费', '测试', '测试费', '手工费', '制费'])
+function isFeeOnlyItem(it) {
+  const p = String(it.part_name || '').trim()
+  const s = String(it.spec || '').trim()
+  return (FEE_ONLY_EXACT.has(p) && !s) || (FEE_ONLY_EXACT.has(s) && !p) || FEE_ONLY_EXACT.has(`${p}${s}`)
+}
+
 const previewRows = computed(() => {
   if (!selectedBom.value?.items) return []
   const qty = Math.max(1, Number(createForm.plan_qty || 1))
@@ -176,18 +309,16 @@ const previewRows = computed(() => {
       const req = Math.ceil(qty * uq * (1 + loss / 100))
       const up = Number(it.unit_price || 0) > 0 ? Number(it.unit_price) : Number(it.tax_excl_unit_price || 0)
       const stk = Math.max(0, Math.floor(Number(it.live_stock || 0)))
-      const shortage = Math.max(0, req - stk)
-      const isExcl = String(it.item_scope || 'SHARED').toUpperCase() === 'EXCLUSIVE'
-      const netMpq = isExcl ? { buy: 0, packs: 0, surplus: 0 } : calcMpq(shortage, it.pack_qty, it.moq)
-      const fullMpq = isExcl ? { buy: 0, packs: 0, surplus: 0 } : calcMpq(req, it.pack_qty, it.moq)
+      const feeOnly = isFeeOnlyItem(it)
+      const shortage = feeOnly ? 0 : Math.max(0, req - stk)
+      const minBuy = feeOnly ? { buy: 0, packs: 0, surplus: 0 } : calcMpq(shortage, it.pack_qty, it.moq)
       return {
         ...it,
         calc_req_qty: req,
-        calc_shortage: isExcl ? 0 : shortage,
-        calc_buy_qty: netMpq.buy,
-        calc_buy_packs: netMpq.packs,
-        calc_surplus: netMpq.surplus,
-        calc_full_buy_qty: fullMpq.buy,
+        calc_shortage: shortage,
+        calc_buy_qty: minBuy.buy,
+        calc_buy_packs: minBuy.packs,
+        calc_surplus: minBuy.surplus,
         calc_unit_price: up,
         calc_subtotal: req * up
       }
@@ -197,19 +328,58 @@ const previewRows = computed(() => {
 const previewSummary = computed(() => {
   const qty = Math.max(1, Number(createForm.plan_qty || 1))
   const totalCost = previewRows.value.reduce((s, r) => s + Number(r.calc_subtotal || 0), 0)
-  const netPurchaseCost = previewRows.value.reduce((s, r) => s + r.calc_buy_qty * r.calc_unit_price, 0)
-  const fullBuyCost = previewRows.value.reduce((s, r) => s + r.calc_full_buy_qty * r.calc_unit_price, 0)
-  return { totalCost, netPurchaseCost, fullBuyCost, unitCost: totalCost / qty }
+  const minPurchaseCost = previewRows.value.reduce((s, r) => s + r.calc_buy_qty * r.calc_unit_price, 0)
+  return { totalCost, minPurchaseCost, unitCost: totalCost / qty }
 })
+
+function onSearch() {
+  pagination.page = 1
+  loadPlans()
+}
+
+async function openDetailDrawer(planId) {
+  detailVisible.value = true
+  detailLoading.value = true
+  try {
+    const res = await apiHttp.get(`/erp-bom/production-plans/${planId}`)
+    detailPlan.value = res?.plan || res
+    detailItems.value = res?.items || []
+  } catch (e) {
+    ElMessage.error(e.message || '加载计划详情失败')
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function changePlanStatus(planId, status) {
+  try {
+    await apiHttp.put(`/erp-bom/production-plans/${planId}/status`, { status })
+    ElMessage.success('计划状态已更新')
+    await loadPlans()
+  } catch (e) {
+    ElMessage.error(e.message || '更新状态失败')
+  }
+}
 
 async function loadPlans() {
   loading.value = true
   try {
     const [pRes, bRes] = await Promise.all([
-      apiHttp.get('/erp-bom/production-plans', { params: { page: 1, page_size: 50 } }),
+      apiHttp.get('/erp-bom/production-plans', {
+        params: {
+          page: pagination.page,
+          page_size: pagination.size,
+          q: filters.q || '',
+          status: filters.status || '',
+          date_from: filters.dateRange?.[0] || '',
+          date_to: filters.dateRange?.[1] || '',
+          is_valid: validity.value
+        }
+      }),
       apiHttp.get('/erp-bom')
     ])
     plans.value = pRes?.items || []
+    pagination.total = Number(pRes?.total || plans.value.length)
     bomList.value = bRes?.items || []
   } catch (e) {
     ElMessage.error(e.message || '加载生产计划失败')
@@ -242,7 +412,7 @@ async function onSelectBom(bomId) {
   }
 }
 
-async function submitPlan(applyMode) {
+async function submitPlan() {
   if (!createForm.bom_id) return ElMessage.warning('请选择 BOM')
   submitting.value = true
   try {
@@ -250,9 +420,8 @@ async function submitPlan(applyMode) {
       bom_id: createForm.bom_id,
       plan_qty: createForm.plan_qty,
       plan_name: createForm.plan_name || undefined,
-      remark: createForm.remark || '',
-      auto_create_apply: true,
-      apply_mode: applyMode
+      notes: createForm.remark || '',
+      auto_generate_purchase: true
     })
     ElMessage.success(`已创建生产计划 ${res?.plan_no || ''}${res?.apply_bill_no ? `，并生成请购单 ${res.apply_bill_no}` : ''}`)
     createVisible.value = false
@@ -261,6 +430,16 @@ async function submitPlan(applyMode) {
     ElMessage.error(e.message || '创建生产计划失败')
   } finally {
     submitting.value = false
+  }
+}
+
+async function invalidatePlan(id) {
+  try {
+    await apiHttp.delete(`/erp-bom/production-plans/${id}`)
+    ElMessage.success('生产计划已置为失效')
+    await loadPlans()
+  } catch (e) {
+    ElMessage.error(e.message || '失效失败')
   }
 }
 

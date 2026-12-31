@@ -10,7 +10,32 @@ V2 财务管理领域服务（严格复用 jsh_account / jsh_account_head / jsh_
 from __future__ import annotations
 
 import datetime
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
+
+QUANT_6 = Decimal("0.000001")
+ZERO_D = Decimal("0")
+EPS_6 = Decimal("0.000001")
+
+
+def _to_dec(val: Any) -> Decimal:
+    if val is None or val == "":
+        return ZERO_D
+    if isinstance(val, Decimal):
+        return val
+    try:
+        return Decimal(str(val))
+    except Exception:
+        return ZERO_D
+
+
+def _d6(val: Any) -> Decimal:
+    return _to_dec(val).quantize(QUANT_6, rounding=ROUND_HALF_UP)
+
+
+def _round2(val: Any) -> float:
+    """全链路统一保留 6 位定点小数（与数据库 DECIMAL(24,6) 完全一致，杜绝元器件小额吞没）。"""
+    return float(_d6(val))
 
 from backend.erp_bom import _erp_db, _clean_str
 from backend.erp_v2_domain import _to_float, _serialize_row, _next_jsh_bill_no
@@ -24,6 +49,7 @@ DEFAULT_IN_OUT_ITEMS = [
     ("办公与耗材", "支出"),
     ("平台佣金与推广", "支出"),
     ("平台补贴与返佣", "收入"),
+    ("外部资金转入", "收入"),
     ("其它营业外收入", "收入"),
 ]
 
@@ -42,10 +68,6 @@ def _ensure_default_in_out_items(cur, tenant_id: int) -> None:
                 """,
                 (name, typ, tenant_id),
             )
-
-
-def _round2(val: Any) -> float:
-    return round(_to_float(val, 0.0), 2)
 
 
 def _month_start_str() -> str:
@@ -77,7 +99,8 @@ def _compute_account_balances(cur, tenant_id: int) -> List[Dict[str, Any]]:
         # 1. jsh_depot_head (audited bills only: status in 1,2,3)
         cur.execute(
             """
-            SELECT COALESCE(SUM(change_amount), 0) AS tot,
+            SELECT COUNT(*) AS cnt,
+                   COALESCE(SUM(change_amount), 0) AS tot,
                    COALESCE(SUM(CASE WHEN oper_time >= %s AND change_amount > 0 THEN change_amount ELSE 0 END), 0) AS m_in,
                    COALESCE(SUM(CASE WHEN oper_time >= %s AND change_amount < 0 THEN ABS(change_amount) ELSE 0 END), 0) AS m_out
             FROM jsh_depot_head
@@ -91,7 +114,8 @@ def _compute_account_balances(cur, tenant_id: int) -> List[Dict[str, Any]]:
         # 2. V2 erp_sale_order deposit (audited)
         cur.execute(
             """
-            SELECT COALESCE(SUM(deposit), 0) AS tot,
+            SELECT COUNT(*) AS cnt,
+                   COALESCE(SUM(deposit), 0) AS tot,
                    COALESCE(SUM(CASE WHEN create_time >= %s THEN deposit ELSE 0 END), 0) AS m_in
             FROM erp_sale_order
             WHERE tenant_id = %s AND account_id = %s AND audit_status = 1 AND is_valid = 0 AND IFNULL(deposit, 0) > 0
@@ -103,7 +127,8 @@ def _compute_account_balances(cur, tenant_id: int) -> List[Dict[str, Any]]:
         # 3. jsh_account_head (main account: 收入/支出/转账转出; status = '1')
         cur.execute(
             """
-            SELECT COALESCE(SUM(change_amount), 0) AS tot,
+            SELECT COUNT(*) AS cnt,
+                   COALESCE(SUM(change_amount), 0) AS tot,
                    COALESCE(SUM(CASE WHEN bill_time >= %s AND change_amount > 0 THEN change_amount ELSE 0 END), 0) AS m_in,
                    COALESCE(SUM(CASE WHEN bill_time >= %s AND change_amount < 0 THEN ABS(change_amount) ELSE 0 END), 0) AS m_out
             FROM jsh_account_head
@@ -116,7 +141,8 @@ def _compute_account_balances(cur, tenant_id: int) -> List[Dict[str, Any]]:
         # 4. jsh_account_item (detail account: 收款/付款/转账转入; header status = '1')
         cur.execute(
             """
-            SELECT COALESCE(SUM(ai.each_amount), 0) AS tot,
+            SELECT COUNT(*) AS cnt,
+                   COALESCE(SUM(ai.each_amount), 0) AS tot,
                    COALESCE(SUM(CASE WHEN ah.bill_time >= %s AND ai.each_amount > 0 THEN ai.each_amount ELSE 0 END), 0) AS m_in,
                    COALESCE(SUM(CASE WHEN ah.bill_time >= %s AND ai.each_amount < 0 THEN ABS(ai.each_amount) ELSE 0 END), 0) AS m_out
             FROM jsh_account_head ah
@@ -127,27 +153,26 @@ def _compute_account_balances(cur, tenant_id: int) -> List[Dict[str, Any]]:
         )
         r_ai = cur.fetchone() or {}
 
-        bal = round(
-            init_amt
-            + _to_float(r_dh.get("tot"))
-            + _to_float(r_so.get("tot"))
-            + _to_float(r_ah.get("tot"))
-            + _to_float(r_ai.get("tot")),
-            2,
-        )
-        m_in = round(
-            _to_float(r_dh.get("m_in"))
-            + _to_float(r_so.get("m_in"))
-            + _to_float(r_ah.get("m_in"))
-            + _to_float(r_ai.get("m_in")),
-            2,
-        )
-        m_out = round(
-            _to_float(r_dh.get("m_out"))
-            + _to_float(r_ah.get("m_out"))
-            + _to_float(r_ai.get("m_out")),
-            2,
-        )
+        tx_cnt = int(r_dh.get("cnt") or 0) + int(r_so.get("cnt") or 0) + int(r_ah.get("cnt") or 0) + int(r_ai.get("cnt") or 0)
+
+        bal = float(_d6(
+            _to_dec(init_amt)
+            + _to_dec(r_dh.get("tot"))
+            + _to_dec(r_so.get("tot"))
+            + _to_dec(r_ah.get("tot"))
+            + _to_dec(r_ai.get("tot"))
+        ))
+        m_in = float(_d6(
+            _to_dec(r_dh.get("m_in"))
+            + _to_dec(r_so.get("m_in"))
+            + _to_dec(r_ah.get("m_in"))
+            + _to_dec(r_ai.get("m_in"))
+        ))
+        m_out = float(_d6(
+            _to_dec(r_dh.get("m_out"))
+            + _to_dec(r_ah.get("m_out"))
+            + _to_dec(r_ai.get("m_out"))
+        ))
         result.append(
             {
                 "id": aid,
@@ -161,9 +186,124 @@ def _compute_account_balances(cur, tenant_id: int) -> List[Dict[str, Any]]:
                 "enabled": bool(a.get("enabled") in (True, 1, b"\x01")),
                 "is_default": bool(a.get("is_default") in (True, 1, b"\x01")),
                 "sort": _clean_str(a.get("sort")),
+                "has_transactions": bool(tx_cnt > 0),
             }
         )
     return result
+
+
+def _account_has_transactions(cur, tenant_id: int, account_id: int) -> bool:
+    aid = int(account_id)
+    cur.execute(
+        """
+        SELECT 1 FROM jsh_depot_head
+        WHERE tenant_id = %s AND account_id = %s AND IFNULL(pay_type,'') != '预付款'
+          AND status IN ('1','2','3') AND IFNULL(delete_flag,'0') != '1'
+        LIMIT 1
+        """,
+        (tenant_id, aid),
+    )
+    if cur.fetchone():
+        return True
+    cur.execute(
+        """
+        SELECT 1 FROM erp_sale_order
+        WHERE tenant_id = %s AND account_id = %s AND audit_status = 1 AND is_valid = 0 AND IFNULL(deposit, 0) > 0
+        LIMIT 1
+        """,
+        (tenant_id, aid),
+    )
+    if cur.fetchone():
+        return True
+    cur.execute(
+        """
+        SELECT 1 FROM jsh_account_head
+        WHERE tenant_id = %s AND account_id = %s AND status = '1' AND IFNULL(delete_flag,'0') != '1'
+        LIMIT 1
+        """,
+        (tenant_id, aid),
+    )
+    if cur.fetchone():
+        return True
+    cur.execute(
+        """
+        SELECT 1 FROM jsh_account_head ah
+        JOIN jsh_account_item ai ON ai.header_id = ah.id AND IFNULL(ai.delete_flag,'0') != '1'
+        WHERE ah.tenant_id = %s AND ai.account_id = %s AND ah.status = '1' AND IFNULL(ah.delete_flag,'0') != '1'
+        LIMIT 1
+        """,
+        (tenant_id, aid),
+    )
+    return bool(cur.fetchone())
+
+
+def save_finance_account(
+    tenant_id: int,
+    username: str,
+    payload: Dict[str, Any],
+    account_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """新增或编辑资金账户：已产生任意资金流水后，严格锁定 initial_amount 禁止修改。"""
+    name = _clean_str(payload.get("name"))[:50]
+    if not name:
+        raise ValueError("请输入账户名称")
+    serial_no = _clean_str(payload.get("serialNo") if "serialNo" in payload else payload.get("serial_no"))[:50]
+    remark = _clean_str(payload.get("remark"))[:100]
+    raw_init = payload.get("initialAmount") if "initialAmount" in payload else payload.get("initial_amount", 0)
+    init_amt = float(_d6(_to_dec(raw_init)))
+
+    with _erp_db() as conn:
+        with conn.cursor() as cur:
+            if account_id:
+                aid = int(account_id)
+                cur.execute(
+                    "SELECT id, initial_amount FROM jsh_account WHERE id=%s AND tenant_id=%s AND IFNULL(delete_flag,'0')!='1' LIMIT 1 FOR UPDATE",
+                    (aid, tenant_id),
+                )
+                ex = cur.fetchone()
+                if not ex:
+                    raise ValueError("资金账户不存在")
+                cur.execute(
+                    "SELECT id FROM jsh_account WHERE tenant_id=%s AND name=%s AND id!=%s AND IFNULL(delete_flag,'0')!='1' LIMIT 1",
+                    (tenant_id, name, aid),
+                )
+                if cur.fetchone():
+                    raise ValueError(f"账户名称「{name}」已存在")
+                old_init = float(_d6(_to_dec(ex.get("initial_amount"))))
+                locked = _account_has_transactions(cur, tenant_id, aid)
+                if locked and abs(init_amt - old_init) > 1e-6:
+                    raise ValueError("该账户已产生资金流水，期初金额已永久锁定不可修改；如需调账请通过「费用与其它收支」录单")
+                if locked:
+                    cur.execute(
+                        "UPDATE jsh_account SET name=%s, serial_no=%s, remark=%s, update_user=%s WHERE id=%s AND tenant_id=%s",
+                        (name, serial_no, remark, username[:64], aid, tenant_id),
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE jsh_account SET name=%s, serial_no=%s, initial_amount=%s, current_amount=%s, remark=%s, update_user=%s WHERE id=%s AND tenant_id=%s",
+                        (name, serial_no, init_amt, init_amt, remark, username[:64], aid, tenant_id),
+                    )
+                conn.commit()
+                return {"success": True, "id": aid, "has_transactions": locked}
+            else:
+                cur.execute(
+                    "SELECT id FROM jsh_account WHERE tenant_id=%s AND name=%s AND IFNULL(delete_flag,'0')!='1' LIMIT 1",
+                    (tenant_id, name),
+                )
+                if cur.fetchone():
+                    raise ValueError(f"账户名称「{name}」已存在")
+                cur.execute(
+                    """
+                    INSERT INTO jsh_account (
+                      name, serial_no, initial_amount, current_amount, remark,
+                      enabled, is_default, tenant_id, delete_flag, is_valid, create_user, update_user
+                    ) VALUES (%s, %s, %s, %s, %s, 1, 0, %s, '0', 0, %s, %s)
+                    """,
+                    (name, serial_no, init_amt, init_amt, remark, tenant_id, username[:64], username[:64]),
+                )
+                aid = int(cur.lastrowid)
+                conn.commit()
+                return {"success": True, "id": aid, "has_transactions": False}
 
 
 def get_finance_overview(tenant_id: int) -> Dict[str, Any]:
@@ -175,9 +315,9 @@ def get_finance_overview(tenant_id: int) -> Dict[str, Any]:
 
     rec = get_receivables_data(tenant_id)
     pay = get_payables_data(tenant_id)
-    total_balance = round(sum(a["current_balance"] for a in accounts if a["enabled"]), 2)
-    month_in = round(sum(a["month_in"] for a in accounts if a["enabled"]), 2)
-    month_out = round(sum(a["month_out"] for a in accounts if a["enabled"]), 2)
+    total_balance = float(_d6(sum((_to_dec(a["current_balance"]) for a in accounts if a["enabled"]), ZERO_D)))
+    month_in = float(_d6(sum((_to_dec(a["month_in"]) for a in accounts if a["enabled"]), ZERO_D)))
+    month_out = float(_d6(sum((_to_dec(a["month_out"]) for a in accounts if a["enabled"]), ZERO_D)))
     return {
         "kpis": {
             "total_balance": total_balance,
@@ -382,15 +522,15 @@ def get_finance_ledger(
         filtered.append(r)
 
     filtered.sort(key=lambda x: str(x.get("biz_time") or ""), reverse=True)
-    total_in = round(sum(r["amount"] for r in filtered if r["amount"] > 0), 2)
-    total_out = round(sum(abs(r["amount"]) for r in filtered if r["amount"] < 0), 2)
+    total_in_d = _d6(sum((_to_dec(r["amount"]) for r in filtered if _to_dec(r["amount"]) > ZERO_D), ZERO_D))
+    total_out_d = _d6(sum((abs(_to_dec(r["amount"])) for r in filtered if _to_dec(r["amount"]) < ZERO_D), ZERO_D))
     return {
         "items": filtered[: max(1, min(int(limit or 300), 1000))],
         "summary": {
             "count": len(filtered),
-            "total_in": total_in,
-            "total_out": total_out,
-            "net": round(total_in - total_out, 2),
+            "total_in": float(total_in_d),
+            "total_out": float(total_out_d),
+            "net": float(_d6(total_in_d - total_out_d)),
         },
     }
 
@@ -403,10 +543,11 @@ def _check_account_sufficient_balance(cur, tenant_id: int, account_id: int, outf
     acc = next((a for a in balances if int(a["id"]) == int(account_id)), None)
     if not acc:
         return
-    cur_bal = _round2(acc.get("current_balance"))
-    if cur_bal + 0.005 < outflow_amount:
+    cur_bal_d = _d6(acc.get("current_balance"))
+    out_d = _d6(outflow_amount)
+    if cur_bal_d + EPS_6 < out_d:
         raise ValueError(
-            f"账户「{acc['name']}」余额不足：当前余额 ¥{cur_bal:.2f}，本次支出 ¥{outflow_amount:.2f}，禁止透支"
+            f"账户「{acc['name']}」余额不足：当前余额 ¥{cur_bal_d}，本次支出 ¥{out_d}，禁止透支"
         )
 
 
@@ -498,13 +639,16 @@ def get_receivables_data(tenant_id: int, customer_id: Optional[int] = None, q: s
             pending_bills = []
             by_customer: Dict[int, Dict[str, Any]] = {}
             for r in cur.fetchall() or []:
-                orig_need = _round2(r.get("orig_need_amount"))
-                ret_amt = _round2(r.get("returned_amount"))
-                need = round(max(0.0, orig_need - ret_amt), 2)
-                paid = round(_to_float(r.get("paid_on_bill")) + _to_float(r.get("settled_amount")), 2)
-                remain = round(max(0.0, need - paid), 2)
-                if remain <= 0.005:
+                orig_need_d = _d6(r.get("orig_need_amount"))
+                ret_amt_d = _d6(r.get("returned_amount"))
+                need_d = max(ZERO_D, _d6(orig_need_d - ret_amt_d))
+                paid_d = _d6(_to_dec(r.get("paid_on_bill")) + _to_dec(r.get("settled_amount")))
+                remain_d = max(ZERO_D, _d6(need_d - paid_d))
+                if remain_d <= ZERO_D:
                     continue
+                need = float(need_d)
+                paid = float(paid_d)
+                remain = float(remain_d)
                 cid = int(r.get("customer_id") or 0)
                 cname = _clean_str(r.get("customer_name"))
                 if customer_id and cid != int(customer_id):
@@ -529,7 +673,7 @@ def get_receivables_data(tenant_id: int, customer_id: Optional[int] = None, q: s
                 if cid not in by_customer:
                     by_customer[cid] = {"customer_id": cid, "customer_name": cname, "bill_count": 0, "remain_amount": 0.0}
                 by_customer[cid]["bill_count"] += 1
-                by_customer[cid]["remain_amount"] = round(by_customer[cid]["remain_amount"] + remain, 2)
+                by_customer[cid]["remain_amount"] = float(_d6(_to_dec(by_customer[cid]["remain_amount"]) + _to_dec(remain)))
 
             # 2. Settlement vouchers (jsh_account_head type='收款') + direct receipts
             cur.execute(
@@ -540,8 +684,10 @@ def get_receivables_data(tenant_id: int, customer_id: Optional[int] = None, q: s
                        (SELECT GROUP_CONCAT(DISTINCT a.name SEPARATOR ',')
                         FROM jsh_account_item ai LEFT JOIN jsh_account a ON a.id = ai.account_id
                         WHERE ai.header_id = ah.id AND IFNULL(ai.delete_flag,'0')!='1') AS account_name,
-                       (SELECT GROUP_CONCAT(DISTINCT dh2.number SEPARATOR ',')
-                        FROM jsh_account_item ai LEFT JOIN jsh_depot_head dh2 ON dh2.id = ai.bill_id
+                       (SELECT GROUP_CONCAT(DISTINCT COALESCE(dh2.number, po2.po_no) SEPARATOR ',')
+                        FROM jsh_account_item ai
+                        LEFT JOIN jsh_depot_head dh2 ON dh2.id = ai.bill_id
+                        LEFT JOIN erp_purchase_order po2 ON po2.id = ai.po_id
                         WHERE ai.header_id = ah.id AND IFNULL(ai.delete_flag,'0')!='1') AS linked_bills
                 FROM jsh_account_head ah
                 LEFT JOIN jsh_supplier s ON s.id = ah.organ_id
@@ -633,8 +779,8 @@ def get_receivables_data(tenant_id: int, customer_id: Optional[int] = None, q: s
         "records": vouchers,
         "summary": {
             "pending_count": len(pending_bills),
-            "total_pending": round(sum(x["remain_amount"] for x in pending_bills), 2),
-            "total_received": round(sum(x["amount"] for x in vouchers if x["status"] == "1"), 2),
+            "total_pending": float(_d6(sum((_to_dec(x["remain_amount"]) for x in pending_bills), ZERO_D))),
+            "total_received": float(_d6(sum((_to_dec(x["amount"]) for x in vouchers if x["status"] == "1"), ZERO_D))),
         },
     }
 
@@ -693,13 +839,14 @@ def settle_receivables(tenant_id: int, user_id: int, payload: Dict[str, Any]) ->
                     """,
                     (bid,),
                 )
-                already = _to_float((cur.fetchone() or {}).get("settled"))
-                orig_debt = max(0.0, _to_float(dh.get("orig_debt")))
-                remain = round(max(0.0, orig_debt - already), 2)
-                if amt > remain + 0.01:
-                    raise ValueError(f"单据「{dh['number']}」本次收款 ¥{amt:.2f} 超过剩余欠款 ¥{remain:.2f}")
-                total_amt = round(total_amt + amt, 2)
-                parsed.append((bid, orig_debt, already, amt))
+                already_d = _d6((cur.fetchone() or {}).get("settled"))
+                orig_debt_d = max(ZERO_D, _d6(dh.get("orig_debt")))
+                remain_d = max(ZERO_D, _d6(orig_debt_d - already_d))
+                amt_d = _d6(amt)
+                if amt_d > remain_d + EPS_6:
+                    raise ValueError(f"单据「{dh['number']}」本次收款 ¥{amt_d} 超过剩余欠款 ¥{remain_d}")
+                total_amt = float(_d6(_to_dec(total_amt) + amt_d))
+                parsed.append((bid, float(orig_debt_d), float(already_d), float(amt_d)))
 
             if not parsed or total_amt <= 0:
                 raise ValueError("本次核销金额必须大于 0")
@@ -727,23 +874,207 @@ def settle_receivables(tenant_id: int, user_id: int, payload: Dict[str, Any]) ->
                     (ah_id, account_id, bid, orig_debt, already, amt, remark, tenant_id),
                 )
                 if status == "1":
-                    new_last = round(max(0.0, orig_debt - already - amt), 2)
+                    new_last = float(max(ZERO_D, _d6(_to_dec(orig_debt) - _to_dec(already) - _to_dec(amt))))
                     cur.execute("UPDATE jsh_depot_head SET last_debt = %s WHERE id = %s", (new_last, bid))
             conn.commit()
     return {"success": True, "id": ah_id, "bill_no": bill_no, "amount": total_amt}
 
 
-def get_payables_data(tenant_id: int, supplier_id: Optional[int] = None, q: str = "") -> Dict[str, Any]:
-    """应付与供应商付款：Tab1 待付款（已审核采购入库单 + 已完工/加工中委外单），Tab2 供应商付款流水。"""
+def _compute_po_prepaid_allocations(cur, tenant_id: int, po_nos: List[str]) -> Dict[int, Decimal]:
+    """按 FIFO 顺序将采购订单已付金额分摊到其下游已审核采购入库单（返回 {depot_head_id: po_prepaid_share}）。"""
+    clean_nos = sorted({ _clean_str(x) for x in po_nos if _clean_str(x) })
+    if not clean_nos:
+        return {}
+    ph = ",".join(["%s"] * len(clean_nos))
+    cur.execute(
+        f"""
+        SELECT po.id, po.po_no,
+               GREATEST(
+                   IFNULL(po.paid_amount, 0),
+                   IFNULL((
+                       SELECT SUM(-ai.each_amount)
+                       FROM jsh_account_item ai
+                       JOIN jsh_account_head ah ON ah.id = ai.header_id AND IFNULL(ah.delete_flag,'0')!='1'
+                       WHERE ai.po_id = po.id AND IFNULL(ai.delete_flag,'0')!='1' AND ah.status != '4'
+                   ), 0)
+               ) AS po_paid
+        FROM erp_purchase_order po
+        WHERE po.tenant_id = %s AND po.is_valid = 0 AND po.po_no IN ({ph})
+        """,
+        [tenant_id, *clean_nos],
+    )
+    po_paid_map: Dict[str, Decimal] = {}
+    for r in cur.fetchall() or []:
+        p = max(ZERO_D, _d6(r.get("po_paid")))
+        if p > ZERO_D:
+            po_paid_map[_clean_str(r.get("po_no"))] = p
+    if not po_paid_map:
+        return {}
+
+    paid_nos = list(po_paid_map.keys())
+    ph2 = ",".join(["%s"] * len(paid_nos))
+    cur.execute(
+        f"""
+        SELECT dh.id, dh.link_number,
+               ABS(IFNULL(dh.discount_last_money, dh.total_price)) + IFNULL(dh.other_money, 0) - IFNULL(dh.deposit, 0)
+               - IFNULL((
+                   SELECT SUM(GREATEST(0, ABS(IFNULL(rt.discount_last_money, rt.total_price)) - ABS(IFNULL(rt.change_amount, 0))))
+                   FROM jsh_depot_head rt
+                   WHERE rt.tenant_id = dh.tenant_id AND rt.type = '出库' AND rt.sub_type = '采购退货'
+                     AND rt.link_number = dh.number AND rt.status IN ('1','2','3')
+                     AND IFNULL(rt.delete_flag,'0') != '1'
+               ), 0) AS need_amount
+        FROM jsh_depot_head dh
+        WHERE dh.tenant_id = %s AND dh.type = '入库' AND dh.sub_type = '采购'
+          AND dh.link_number IN ({ph2}) AND IFNULL(dh.delete_flag,'0') != '1'
+          AND dh.status != '4'
+        ORDER BY CASE WHEN dh.status IN ('1','2','3') THEN 0 ELSE 1 END, dh.id ASC
+        """,
+        [tenant_id, *paid_nos],
+    )
+    alloc: Dict[int, Decimal] = {}
+    remaining = dict(po_paid_map)
+    for r in cur.fetchall() or []:
+        pno = _clean_str(r.get("link_number"))
+        rem = remaining.get(pno, ZERO_D)
+        if rem <= ZERO_D:
+            continue
+        need = max(ZERO_D, _d6(r.get("need_amount")))
+        share = min(rem, need)
+        alloc[int(r["id"])] = _d6(share)
+        remaining[pno] = _d6(rem - share)
+    return alloc
+
+
+def get_payables_data(
+    tenant_id: int,
+    supplier_id: Optional[int] = None,
+    q: str = "",
+    apply_no: str = "",
+    settlement_type: str = "",
+) -> Dict[str, Any]:
+    """应付与供应商付款：Tab1 待财务审核/待付款（采购已审订单 + 已审核采购入库单，严格去重），Tab2 委外加工费，Tab3 请购单查询，Tab4 付款流水。"""
     kw = _clean_str(q).lower()
+    ap_kw = _clean_str(apply_no).lower()
+    st_filter = _clean_str(settlement_type).upper()
+    if st_filter not in ("PREPAY", "CREDIT"):
+        st_filter = ""
     with _erp_db() as conn:
         with conn.cursor() as cur:
-            # 1. Audited purchase-in bills with unpaid balance (deducting audited linked purchase returns)
+            pending_bills = []
+            by_supplier: Dict[int, Dict[str, Any]] = {}
+
+            # 1A. Purchase Orders that PASSED procurement audit (order_status >= PENDING_FINANCE) and need finance audit/payment
+            cur.execute(
+                """
+                SELECT po.id, po.po_no, IFNULL(po.apply_no, '') AS apply_no, po.supplier_id,
+                       IFNULL(s.supplier, '未指定供应商') AS supplier_name,
+                       IFNULL(po.settlement_type, 'PREPAY') AS settlement_type,
+                       po.order_status,
+                       IFNULL(po.finance_remark, '') AS finance_remark,
+                       po.total_amount, po.paid_amount, po.create_time, po.remark,
+                       IFNULL((
+                           SELECT SUM(-ai.each_amount)
+                           FROM jsh_account_item ai
+                           JOIN jsh_account_head ah ON ah.id = ai.header_id AND IFNULL(ah.delete_flag,'0')!='1'
+                           WHERE ai.po_id = po.id AND IFNULL(ai.delete_flag,'0')!='1' AND ah.status != '4'
+                       ), 0) AS settled_amount,
+                       IFNULL((
+                           SELECT SUM(ABS(IFNULL(dh2.discount_last_money, dh2.total_price)) + IFNULL(dh2.other_money, 0) - IFNULL(dh2.deposit, 0))
+                           FROM jsh_depot_head dh2
+                           WHERE dh2.tenant_id = po.tenant_id AND dh2.type = '入库' AND dh2.sub_type = '采购'
+                             AND dh2.link_number = po.po_no AND dh2.status IN ('1','2','3')
+                             AND IFNULL(dh2.delete_flag,'0') != '1'
+                       ), 0) AS received_in_amount,
+                       (SELECT GROUP_CONCAT(DISTINCT CONCAT('[#', m.id, '] ', IFNULL(m.name,'')) SEPARATOR '、')
+                        FROM erp_purchase_order_item poi LEFT JOIN jsh_material m ON m.id = poi.material_id
+                        WHERE poi.po_id = po.id AND poi.is_valid = 0) AS materials_summary
+                FROM erp_purchase_order po
+                LEFT JOIN jsh_supplier s ON s.id = po.supplier_id
+                WHERE po.tenant_id = %s AND po.is_valid = 0
+                  AND po.order_status NOT IN ('PENDING_AUDIT', 'AUDIT_REJECTED', 'FINANCE_REJECTED')
+                  AND IFNULL(po.total_amount, 0) > 0
+                ORDER BY (CASE WHEN po.order_status = 'PENDING_FINANCE' THEN 0 ELSE 1 END) ASC, po.id DESC
+                LIMIT 500
+                """,
+                (tenant_id,),
+            )
+            for r in cur.fetchall() or []:
+                po_total_d = _d6(r.get("total_amount"))
+                rec_in_d = _d6(r.get("received_in_amount"))
+                unreceived_need_d = max(ZERO_D, _d6(po_total_d - rec_in_d))
+                if unreceived_need_d <= ZERO_D:
+                    continue
+                po_paid_total_d = max(_d6(r.get("paid_amount")), _d6(r.get("settled_amount")))
+                paid_for_unreceived_d = max(ZERO_D, _d6(po_paid_total_d - rec_in_d))
+                remain_d = max(ZERO_D, _d6(unreceived_need_d - paid_for_unreceived_d))
+                po_st = _clean_str(r.get("order_status") or "PENDING_AUDIT").upper()
+                fin_st = 0 if po_st == "PENDING_FINANCE" else 1
+                stype = _clean_str(r.get("settlement_type") or "PREPAY").upper()
+                if st_filter and stype != st_filter:
+                    continue
+                # 严格权责发生制：货到月结(非PREPAY)在财务审批通过后、仓库尚未审核上架(CGRK)前，
+                # 仅属于采购承诺，不计入应付账款池；待仓库 CGRK 上架后由 1B 分支按实收精确挂账。
+                if stype != "PREPAY" and fin_st == 1:
+                    continue
+                if remain_d <= ZERO_D and fin_st == 1:
+                    continue
+                sid = int(r.get("supplier_id") or 0)
+                sname = _clean_str(r.get("supplier_name"))
+                if supplier_id and sid != int(supplier_id):
+                    continue
+                a_no = _clean_str(r.get("apply_no"))
+                if ap_kw and ap_kw not in a_no.lower():
+                    continue
+                mats = _clean_str(r.get("materials_summary"))
+                if fin_st == 0:
+                    st_label = "待财务审核 · 先款后货" if stype == "PREPAY" else "待财务审核 · 货到月结"
+                else:
+                    st_label = "采购订单应付 · 先款后货" if stype == "PREPAY" else "采购订单应付 · 货到月结"
+                if kw and kw not in f"{r.get('po_no')} {a_no} {sname} {mats} {r.get('remark')} {st_label}".lower():
+                    continue
+                need = float(unreceived_need_d)
+                paid = float(paid_for_unreceived_d)
+                remain = float(remain_d)
+                is_real_liability = not (stype != "PREPAY" and fin_st == 0)
+                pending_bills.append(
+                    {
+                        "kind": "PURCHASE_ORDER",
+                        "po_id": int(r["id"]),
+                        "bill_id": int(r["id"]),
+                        "bill_no": _clean_str(r.get("po_no")),
+                        "apply_no": a_no,
+                        "bill_type": st_label,
+                        "settlement_type": stype,
+                        "finance_status": fin_st,
+                        "finance_remark": _clean_str(r.get("finance_remark")),
+                        "link_number": "",
+                        "supplier_id": sid,
+                        "supplier_name": sname,
+                        "materials_summary": mats[:120],
+                        "bill_time": _serialize_row({"t": r.get("create_time")})["t"],
+                        "need_amount": need,
+                        "paid_amount": paid,
+                        "remain_amount": remain,
+                        "counts_as_payable": is_real_liability,
+                        "remark": _clean_str(r.get("remark")),
+                    }
+                )
+                if is_real_liability:
+                    if sid not in by_supplier:
+                        by_supplier[sid] = {"supplier_id": sid, "supplier_name": sname, "bill_count": 0, "remain_amount": 0.0}
+                    by_supplier[sid]["bill_count"] += 1
+                    by_supplier[sid]["remain_amount"] = float(_d6(_to_dec(by_supplier[sid]["remain_amount"]) + remain_d))
+
+            # 1B. Audited purchase-in bills with unpaid balance (deducting audited linked purchase returns + PO prepaid share)
             cur.execute(
                 """
                 SELECT dh.id, dh.number AS bill_no, dh.organ_id AS supplier_id,
                        IFNULL(s.supplier, '未指定供应商') AS supplier_name,
-                       dh.link_number, dh.oper_time AS bill_time, dh.remark,
+                       dh.link_number,
+                       COALESCE((SELECT po4.settlement_type FROM erp_purchase_order po4 WHERE po4.tenant_id = dh.tenant_id AND po4.po_no = dh.link_number AND po4.is_valid = 0 LIMIT 1), 'CREDIT') AS settlement_type,
+                       COALESCE(NULLIF(dh.link_apply, ''), (SELECT po3.apply_no FROM erp_purchase_order po3 WHERE po3.tenant_id = dh.tenant_id AND po3.po_no = dh.link_number AND po3.is_valid = 0 LIMIT 1), '') AS apply_no,
+                       dh.oper_time AS bill_time, dh.remark,
                        ABS(IFNULL(dh.discount_last_money, dh.total_price)) + IFNULL(dh.other_money, 0) - IFNULL(dh.deposit, 0)
                        - IFNULL((
                            SELECT SUM(GREATEST(0, ABS(IFNULL(rt.discount_last_money, rt.total_price)) - ABS(IFNULL(rt.change_amount, 0))))
@@ -771,27 +1102,40 @@ def get_payables_data(tenant_id: int, supplier_id: Optional[int] = None, q: str 
                 """,
                 (tenant_id,),
             )
-            pending_bills = []
-            by_supplier: Dict[int, Dict[str, Any]] = {}
-            for r in cur.fetchall() or []:
-                need = _round2(r.get("need_amount"))
-                paid = round(_to_float(r.get("paid_on_bill")) + _to_float(r.get("settled_amount")), 2)
-                remain = round(max(0.0, need - paid), 2)
-                if remain <= 0.005:
+            cgrk_rows = cur.fetchall() or []
+            po_alloc_map = _compute_po_prepaid_allocations(cur, tenant_id, [r.get("link_number") for r in cgrk_rows if r.get("link_number")])
+            for r in cgrk_rows:
+                dh_id = int(r["id"])
+                need_d = _d6(r.get("need_amount"))
+                paid_d = _d6(_to_dec(r.get("paid_on_bill")) + _to_dec(r.get("settled_amount")) + po_alloc_map.get(dh_id, ZERO_D))
+                remain_d = max(ZERO_D, _d6(need_d - paid_d))
+                if remain_d <= ZERO_D:
                     continue
+                need = float(need_d)
+                paid = float(paid_d)
+                remain = float(remain_d)
                 sid = int(r.get("supplier_id") or 0)
                 sname = _clean_str(r.get("supplier_name"))
                 if supplier_id and sid != int(supplier_id):
                     continue
+                a_no = _clean_str(r.get("apply_no"))
+                if ap_kw and ap_kw not in a_no.lower():
+                    continue
+                cgrk_stype = _clean_str(r.get("settlement_type") or "CREDIT").upper()
+                if st_filter and cgrk_stype != st_filter:
+                    continue
                 mats = _clean_str(r.get("materials_summary"))
-                if kw and kw not in f"{r.get('bill_no')} {r.get('link_number')} {sname} {mats} {r.get('remark')}".lower():
+                if kw and kw not in f"{r.get('bill_no')} {r.get('link_number')} {a_no} {sname} {mats} {r.get('remark')}".lower():
                     continue
                 pending_bills.append(
                     {
                         "kind": "PURCHASE_IN",
-                        "bill_id": int(r["id"]),
+                        "bill_id": dh_id,
                         "bill_no": _clean_str(r.get("bill_no")),
-                        "bill_type": "采购入库应付",
+                        "apply_no": a_no,
+                        "bill_type": "采购入库应付 · 先款后货" if cgrk_stype == "PREPAY" else "采购入库应付 · 货到月结",
+                        "settlement_type": cgrk_stype,
+                        "finance_status": 1,
                         "link_number": _clean_str(r.get("link_number")),
                         "supplier_id": sid,
                         "supplier_name": sname,
@@ -806,7 +1150,7 @@ def get_payables_data(tenant_id: int, supplier_id: Optional[int] = None, q: str 
                 if sid not in by_supplier:
                     by_supplier[sid] = {"supplier_id": sid, "supplier_name": sname, "bill_count": 0, "remain_amount": 0.0}
                 by_supplier[sid]["bill_count"] += 1
-                by_supplier[sid]["remain_amount"] = round(by_supplier[sid]["remain_amount"] + remain, 2)
+                by_supplier[sid]["remain_amount"] = float(_d6(_to_dec(by_supplier[sid]["remain_amount"]) + remain_d))
 
             # 2. Outsource orders eligible for batch processing-fee settlement
             cur.execute(
@@ -859,9 +1203,16 @@ def get_payables_data(tenant_id: int, supplier_id: Optional[int] = None, q: str 
                        (SELECT GROUP_CONCAT(DISTINCT a.name SEPARATOR ',')
                         FROM jsh_account_item ai LEFT JOIN jsh_account a ON a.id = ai.account_id
                         WHERE ai.header_id = ah.id AND IFNULL(ai.delete_flag,'0')!='1') AS account_name,
-                       (SELECT GROUP_CONCAT(DISTINCT dh2.number SEPARATOR ',')
-                        FROM jsh_account_item ai LEFT JOIN jsh_depot_head dh2 ON dh2.id = ai.bill_id
-                        WHERE ai.header_id = ah.id AND IFNULL(ai.delete_flag,'0')!='1') AS linked_bills
+                       (SELECT GROUP_CONCAT(DISTINCT COALESCE(dh2.number, po2.po_no) SEPARATOR ',')
+                        FROM jsh_account_item ai
+                        LEFT JOIN jsh_depot_head dh2 ON dh2.id = ai.bill_id
+                        LEFT JOIN erp_purchase_order po2 ON po2.id = ai.po_id
+                        WHERE ai.header_id = ah.id AND IFNULL(ai.delete_flag,'0')!='1') AS linked_bills,
+                       (SELECT GROUP_CONCAT(DISTINCT COALESCE(NULLIF(dh2.link_apply,''), po2.apply_no) SEPARATOR ',')
+                        FROM jsh_account_item ai
+                        LEFT JOIN jsh_depot_head dh2 ON dh2.id = ai.bill_id
+                        LEFT JOIN erp_purchase_order po2 ON po2.id = ai.po_id
+                        WHERE ai.header_id = ah.id AND IFNULL(ai.delete_flag,'0')!='1') AS linked_applies
                 FROM jsh_account_head ah
                 LEFT JOIN jsh_supplier s ON s.id = ah.organ_id
                 WHERE ah.tenant_id = %s AND ah.type = '付款' AND IFNULL(ah.delete_flag,'0') != '1'
@@ -875,7 +1226,10 @@ def get_payables_data(tenant_id: int, supplier_id: Optional[int] = None, q: str 
                 sid = int(r.get("supplier_id") or 0)
                 if supplier_id and sid != int(supplier_id):
                     continue
-                if kw and kw not in f"{r.get('bill_no')} {r.get('supplier_name')} {r.get('linked_bills')} {r.get('remark')}".lower():
+                la_str = _clean_str(r.get("linked_applies"))
+                if ap_kw and ap_kw not in la_str.lower():
+                    continue
+                if kw and kw not in f"{r.get('bill_no')} {r.get('supplier_name')} {r.get('linked_bills')} {la_str} {r.get('remark')}".lower():
                     continue
                 records.append(
                     {
@@ -902,8 +1256,8 @@ def get_payables_data(tenant_id: int, supplier_id: Optional[int] = None, q: str 
         "records": records,
         "summary": {
             "pending_count": len(pending_bills),
-            "total_pending": round(sum(x["remain_amount"] for x in pending_bills), 2),
-            "total_paid": round(sum(x["amount"] for x in records if x["status"] == "1"), 2),
+            "total_pending": float(_d6(sum((_to_dec(x["remain_amount"]) for x in pending_bills if x.get("counts_as_payable", True)), ZERO_D))),
+            "total_paid": float(_d6(sum((_to_dec(x["amount"]) for x in records if x["status"] == "1"), ZERO_D))),
         },
     }
 
@@ -1017,19 +1371,61 @@ def settle_payables(tenant_id: int, user_id: int, payload: Dict[str, Any]) -> Di
                 conn.commit()
                 return {"success": True, "id": ah_id, "bill_no": bill_no, "amount": outsource_fee}
 
-            if not supplier_id:
-                raise ValueError("请选择付款供应商")
             allow_overdraft = bool(payload.get("allow_overdraft", False))
             total_amt = 0.0
             parsed = []
             for it in items:
-                bid = int(it.get("bill_id") or 0)
+                kind = _clean_str(it.get("kind") or "PURCHASE_IN").upper()
                 amt = _round2(it.get("amount"))
-                if not bid or amt <= 0:
+                if amt <= 0:
+                    continue
+                if kind == "PURCHASE_ORDER" or it.get("po_id"):
+                    po_id = int(it.get("po_id") or it.get("bill_id") or 0)
+                    if not po_id:
+                        continue
+                    cur.execute(
+                        """
+                        SELECT po.id, po.po_no, po.supplier_id, IFNULL(po.settlement_type, 'PREPAY') AS settlement_type,
+                               po.total_amount, IFNULL(po.paid_amount, 0) AS paid_amount
+                        FROM erp_purchase_order po
+                        WHERE po.id = %s AND po.tenant_id = %s AND po.is_valid = 0
+                          AND po.order_status NOT IN ('AUDIT_REJECTED', 'FINANCE_REJECTED')
+                        LIMIT 1 FOR UPDATE
+                        """,
+                        (po_id, tenant_id),
+                    )
+                    po = cur.fetchone()
+                    if not po:
+                        raise ValueError(f"采购订单ID={po_id} 不存在或已失效")
+                    if _clean_str(po.get("settlement_type") or "PREPAY").upper() != "PREPAY":
+                        raise ValueError(f"采购订单「{po['po_no']}」为货到月结，请在仓库审核上架（CGRK）后按实际入库单核销付款")
+                    cur.execute(
+                        """
+                        SELECT COALESCE(SUM(-ai.each_amount), 0) AS settled
+                        FROM jsh_account_item ai
+                        JOIN jsh_account_head ah ON ah.id = ai.header_id AND IFNULL(ah.delete_flag,'0')!='1'
+                        WHERE ai.po_id = %s AND IFNULL(ai.delete_flag,'0')!='1' AND ah.status != '4'
+                        """,
+                        (po_id,),
+                    )
+                    already_d = max(_d6(po.get("paid_amount")), _d6((cur.fetchone() or {}).get("settled")))
+                    orig_debt_d = max(ZERO_D, _d6(po.get("total_amount")))
+                    remain_d = max(ZERO_D, _d6(orig_debt_d - already_d))
+                    amt_d = _d6(amt)
+                    if amt_d > remain_d + EPS_6:
+                        raise ValueError(f"采购订单「{po['po_no']}」本次付款 ¥{amt_d} 超过剩余应付 ¥{remain_d}")
+                    if not supplier_id and po.get("supplier_id"):
+                        supplier_id = int(po["supplier_id"])
+                    total_amt = float(_d6(_to_dec(total_amt) + amt_d))
+                    parsed.append(("PURCHASE_ORDER", po_id, float(orig_debt_d), float(already_d), float(amt_d)))
+                    continue
+
+                bid = int(it.get("bill_id") or 0)
+                if not bid:
                     continue
                 cur.execute(
                     """
-                    SELECT dh.id, dh.number, dh.organ_id,
+                    SELECT dh.id, dh.number, dh.organ_id, dh.link_number,
                            ABS(IFNULL(dh.discount_last_money, dh.total_price)) + IFNULL(dh.other_money, 0) - IFNULL(dh.deposit, 0) - ABS(IFNULL(dh.change_amount, 0))
                            - IFNULL((
                                SELECT SUM(GREATEST(0, ABS(IFNULL(rt.discount_last_money, rt.total_price)) - ABS(IFNULL(rt.change_amount, 0))))
@@ -1057,13 +1453,15 @@ def settle_payables(tenant_id: int, user_id: int, payload: Dict[str, Any]) -> Di
                     """,
                     (bid,),
                 )
-                already = _to_float((cur.fetchone() or {}).get("settled"))
-                orig_debt = max(0.0, _to_float(dh.get("orig_debt")))
-                remain = round(max(0.0, orig_debt - already), 2)
-                if amt > remain + 0.01:
-                    raise ValueError(f"单据「{dh['number']}」本次付款 ¥{amt:.2f} 超过剩余应付 ¥{remain:.2f}")
-                total_amt = round(total_amt + amt, 2)
-                parsed.append((bid, orig_debt, already, amt))
+                po_alloc = _compute_po_prepaid_allocations(cur, tenant_id, [dh.get("link_number")] if dh.get("link_number") else [])
+                already_d = _d6(_to_dec((cur.fetchone() or {}).get("settled")) + po_alloc.get(bid, ZERO_D))
+                orig_debt_d = max(ZERO_D, _d6(dh.get("orig_debt")))
+                remain_d = max(ZERO_D, _d6(orig_debt_d - already_d))
+                amt_d = _d6(amt)
+                if amt_d > remain_d + EPS_6:
+                    raise ValueError(f"单据「{dh['number']}」本次付款 ¥{amt_d} 超过剩余应付 ¥{remain_d}")
+                total_amt = float(_d6(_to_dec(total_amt) + amt_d))
+                parsed.append(("PURCHASE_IN", bid, float(orig_debt_d), float(already_d), float(amt_d)))
 
             if not parsed or total_amt <= 0:
                 raise ValueError("本次付款金额必须大于 0")
@@ -1079,24 +1477,255 @@ def settle_payables(tenant_id: int, user_id: int, payload: Dict[str, Any]) -> Di
                   tenant_id, delete_flag, is_valid
                 ) VALUES ('付款', %s, %s, %s, 0, %s, NULL, %s, %s, %s, '', %s, '0', %s, '0', 0)
                 """,
-                (supplier_id, user_id, -total_amt, -total_amt, bill_no, now, remark, status, tenant_id),
+                (supplier_id or None, user_id, -total_amt, -total_amt, bill_no, now, remark, status, tenant_id),
             )
             ah_id = int(cur.lastrowid)
-            for bid, orig_debt, already, amt in parsed:
-                cur.execute(
-                    """
-                    INSERT INTO jsh_account_item (
-                      header_id, account_id, bill_id, need_debt, finish_debt, each_amount, remark,
-                      tenant_id, delete_flag, is_valid
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, '0', 0)
-                    """,
-                    (ah_id, account_id, bid, orig_debt, already, -amt, remark, tenant_id),
-                )
-                if status == "1":
-                    new_last = round(max(0.0, orig_debt - already - amt), 2)
-                    cur.execute("UPDATE jsh_depot_head SET last_debt = %s WHERE id = %s", (new_last, bid))
+            for item_kind, ref_id, orig_debt, already, amt in parsed:
+                if item_kind == "PURCHASE_ORDER":
+                    cur.execute(
+                        """
+                        INSERT INTO jsh_account_item (
+                          header_id, account_id, bill_id, po_id, need_debt, finish_debt, each_amount, remark,
+                          tenant_id, delete_flag, is_valid
+                        ) VALUES (%s, %s, NULL, %s, %s, %s, %s, %s, %s, '0', 0)
+                        """,
+                        (ah_id, account_id, ref_id, orig_debt, already, -amt, remark, tenant_id),
+                    )
+                    if status == "1":
+                        cur.execute(
+                            """
+                            UPDATE erp_purchase_order
+                            SET paid_amount = IFNULL(paid_amount, 0) + %s,
+                                order_status = CASE WHEN order_status = 'PENDING_FINANCE' AND IFNULL(paid_amount, 0) + %s + 0.000001 >= IFNULL(total_amount, 0) THEN 'WAIT_PURCHASE' ELSE order_status END
+                            WHERE id = %s AND tenant_id = %s
+                            """,
+                            (amt, amt, ref_id, tenant_id),
+                        )
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO jsh_account_item (
+                          header_id, account_id, bill_id, po_id, need_debt, finish_debt, each_amount, remark,
+                          tenant_id, delete_flag, is_valid
+                        ) VALUES (%s, %s, %s, NULL, %s, %s, %s, %s, %s, '0', 0)
+                        """,
+                        (ah_id, account_id, ref_id, orig_debt, already, -amt, remark, tenant_id),
+                    )
+                    if status == "1":
+                        new_last = float(max(ZERO_D, _d6(_to_dec(orig_debt) - _to_dec(already) - _to_dec(amt))))
+                        cur.execute("UPDATE jsh_depot_head SET last_debt = %s WHERE id = %s", (new_last, ref_id))
             conn.commit()
     return {"success": True, "id": ah_id, "bill_no": bill_no, "amount": total_amt}
+
+
+def finance_audit_purchase_orders(tenant_id: int, user_id: int, username: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """财务审核采购订单（DDD Stage 2）：
+    - APPROVE: 先款后货自动生成 FK 付款单扣款并置 finance_status=1；货到/月结直接审批挂账通过置 finance_status=1。
+    - REJECT: 必填驳回原因，置 finance_status=4 且回退 audit_status=4 由采购修改重提。
+    """
+    action = _clean_str(payload.get("action") or "APPROVE").upper()
+    po_ids = [int(x) for x in (payload.get("po_ids") or []) if str(x).isdigit() and int(x) > 0]
+    account_id = int(payload.get("account_id") or 0)
+    remark = _clean_str(payload.get("remark"))[:400]
+    allow_overdraft = bool(payload.get("allow_overdraft", False))
+
+    if not po_ids:
+        raise ValueError("请先选择待财务审核的采购订单")
+    if action == "REJECT" and not remark:
+        raise ValueError("财务驳回时必须填写驳回原因")
+
+    now = _now_str()
+    ph = ",".join(["%s"] * len(po_ids))
+    with _erp_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT id, po_no, supplier_id, total_amount, IFNULL(paid_amount, 0) AS paid_amount,
+                       IFNULL(settlement_type, 'PREPAY') AS settlement_type,
+                       order_status
+                FROM erp_purchase_order
+                WHERE tenant_id = %s AND is_valid = 0 AND id IN ({ph})
+                FOR UPDATE
+                """,
+                [tenant_id, *po_ids],
+            )
+            pos = cur.fetchall() or []
+            if not pos:
+                raise ValueError("未找到目标采购订单")
+
+            if action == "REJECT":
+                for po in pos:
+                    if _clean_str(po.get("order_status")).upper() not in ("PENDING_FINANCE", "PENDING_AUDIT", "AUDIT_REJECTED", "FINANCE_REJECTED"):
+                        raise ValueError(f"采购订单 {po['po_no']} 已财务审核通过，禁止驳回")
+                cur.execute(
+                    f"""
+                    UPDATE erp_purchase_order
+                    SET order_status = 'FINANCE_REJECTED', finance_remark = %s,
+                        audit_remark = %s, update_user = %s
+                    WHERE tenant_id = %s AND is_valid = 0 AND id IN ({ph})
+                    """,
+                    [remark, f"[财务驳回] {remark}"[:500], username[:64], tenant_id, *po_ids],
+                )
+                conn.commit()
+                return {"success": True, "action": "REJECT", "count": len(pos)}
+
+            # APPROVE
+            prepay_items = []
+            credit_ids = []
+            total_pay_d = ZERO_D
+            first_supplier_id = None
+            for po in pos:
+                po_st = _clean_str(po.get("order_status") or "PENDING_AUDIT").upper()
+                if po_st in ("PENDING_AUDIT", "AUDIT_REJECTED"):
+                    raise ValueError(f"采购订单 {po['po_no']} 尚未通过「核准提财」")
+                if po_st != "PENDING_FINANCE":
+                    raise ValueError(f"采购订单 {po['po_no']} 已完成财务审核，请勿重复审核")
+                stype = _clean_str(po.get("settlement_type") or "PREPAY").upper()
+                tot_d = max(ZERO_D, _d6(po.get("total_amount")))
+                paid_d = max(ZERO_D, _d6(po.get("paid_amount")))
+                remain_d = max(ZERO_D, _d6(tot_d - paid_d))
+                if stype == "PREPAY" and remain_d > ZERO_D:
+                    prepay_items.append((int(po["id"]), po["po_no"], float(tot_d), float(paid_d), float(remain_d)))
+                    total_pay_d = _d6(total_pay_d + remain_d)
+                    if not first_supplier_id and po.get("supplier_id"):
+                        first_supplier_id = int(po["supplier_id"])
+                else:
+                    credit_ids.append(int(po["id"]))
+
+            created_bill_no = ""
+            if prepay_items:
+                if not account_id:
+                    raise ValueError("「先款后货」采购订单财务审核通过必须选择付款账户")
+                _check_account_sufficient_balance(cur, tenant_id, account_id, float(total_pay_d), allow_overdraft=allow_overdraft)
+                created_bill_no = _next_jsh_bill_no(cur, "FK")
+                pay_remark = f"[财务审核付款] {remark}".strip()
+                cur.execute(
+                    """
+                    INSERT INTO jsh_account_head (
+                      type, organ_id, creator, change_amount, discount_money, total_price,
+                      account_id, bill_no, bill_time, remark, file_name, status, source,
+                      tenant_id, delete_flag, is_valid
+                    ) VALUES ('付款', %s, %s, %s, 0, %s, NULL, %s, %s, %s, '', '1', '0', %s, '0', 0)
+                    """,
+                    (first_supplier_id, user_id, -float(total_pay_d), -float(total_pay_d), created_bill_no, now, pay_remark[:500], tenant_id),
+                )
+                ah_id = int(cur.lastrowid)
+                for pid, pno, tot_f, paid_f, rem_f in prepay_items:
+                    cur.execute(
+                        """
+                        INSERT INTO jsh_account_item (
+                          header_id, account_id, bill_id, po_id, need_debt, finish_debt, each_amount, remark,
+                          tenant_id, delete_flag, is_valid
+                        ) VALUES (%s, %s, NULL, %s, %s, %s, %s, %s, %s, '0', 0)
+                        """,
+                        (ah_id, account_id, pid, tot_f, paid_f, -rem_f, pay_remark[:255], tenant_id),
+                    )
+                    cur.execute(
+                        """
+                        UPDATE erp_purchase_order
+                        SET paid_amount = IFNULL(paid_amount, 0) + %s,
+                            order_status = 'WAIT_PURCHASE', finance_remark = %s, update_user = %s
+                        WHERE id = %s AND tenant_id = %s
+                        """,
+                        (rem_f, remark, username[:64], pid, tenant_id),
+                    )
+
+            if credit_ids:
+                cph = ",".join(["%s"] * len(credit_ids))
+                cur.execute(
+                    f"""
+                    UPDATE erp_purchase_order
+                    SET order_status = 'WAIT_PURCHASE', finance_remark = %s, update_user = %s
+                    WHERE tenant_id = %s AND id IN ({cph})
+                    """,
+                    [remark or "货到/月结财务审批通过", username[:64], tenant_id, *credit_ids],
+                )
+            conn.commit()
+    return {
+        "success": True,
+        "action": "APPROVE",
+        "approved_count": len(prepay_items) + len(credit_ids),
+        "paid_bill_no": created_bill_no,
+        "paid_amount": float(total_pay_d),
+    }
+
+
+def list_finance_purchase_applies(
+    tenant_id: int,
+    q: str = "",
+    apply_no: str = "",
+    settlement_type: str = "",
+) -> Dict[str, Any]:
+    """财务管理 → 请购单查询：按请购单维度追踪拆分采购单数、总金额、财务已审数、已付金额与待付金额。"""
+    kw = _clean_str(q)
+    ap_kw = _clean_str(apply_no)
+    st_filter = _clean_str(settlement_type).upper()
+    clauses = ["pa.tenant_id = %s", "pa.is_valid = 0"]
+    params: List[Any] = [tenant_id]
+    if ap_kw:
+        clauses.append("pa.apply_no LIKE %s")
+        params.append(f"%{ap_kw}%")
+    if st_filter in ("PREPAY", "CREDIT"):
+        clauses.append(
+            "(IFNULL(pa.settlement_type, 'PREPAY') = %s OR EXISTS (SELECT 1 FROM erp_purchase_order po_st WHERE po_st.tenant_id = pa.tenant_id AND po_st.apply_no = pa.apply_no AND po_st.is_valid = 0 AND IFNULL(po_st.settlement_type, 'PREPAY') = %s))"
+        )
+        params.extend([st_filter, st_filter])
+    if kw:
+        like = f"%{kw}%"
+        clauses.append("(pa.apply_no LIKE %s OR IFNULL(pa.remark,'') LIKE %s OR IFNULL(pa.create_user,'') LIKE %s)")
+        params.extend([like, like, like])
+    with _erp_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT pa.id, pa.apply_no, pa.audit_status, IFNULL(pa.settlement_type, 'PREPAY') AS settlement_type,
+                       pa.total_amount, pa.remark,
+                       pa.create_user, pa.create_time,
+                       (SELECT COUNT(*) FROM erp_purchase_order po
+                        WHERE po.tenant_id = pa.tenant_id AND po.apply_no = pa.apply_no AND po.is_valid = 0) AS po_count,
+                       (SELECT COUNT(*) FROM erp_purchase_order po
+                        WHERE po.tenant_id = pa.tenant_id AND po.apply_no = pa.apply_no AND po.is_valid = 0
+                          AND po.order_status NOT IN ('PENDING_AUDIT', 'AUDIT_REJECTED', 'FINANCE_REJECTED')) AS po_audited_count,
+                       (SELECT COUNT(*) FROM erp_purchase_order po
+                        WHERE po.tenant_id = pa.tenant_id AND po.apply_no = pa.apply_no AND po.is_valid = 0
+                          AND po.order_status IN ('WAIT_PURCHASE', 'PURCHASING', 'SHIPPED', 'PARTIAL_IN', 'COMPLETED_IN')) AS po_fin_approved_count,
+                       (SELECT COALESCE(SUM(po.total_amount), 0) FROM erp_purchase_order po
+                        WHERE po.tenant_id = pa.tenant_id AND po.apply_no = pa.apply_no AND po.is_valid = 0
+                          AND po.order_status NOT IN ('AUDIT_REJECTED', 'FINANCE_REJECTED')) AS po_total_amount,
+                       (SELECT COALESCE(SUM(po.paid_amount), 0) FROM erp_purchase_order po
+                        WHERE po.tenant_id = pa.tenant_id AND po.apply_no = pa.apply_no AND po.is_valid = 0
+                          AND po.order_status NOT IN ('AUDIT_REJECTED', 'FINANCE_REJECTED')) AS po_paid_amount
+                FROM erp_purchase_apply pa
+                WHERE {' AND '.join(clauses)}
+                ORDER BY pa.id DESC
+                LIMIT 200
+                """,
+                params,
+            )
+            items = []
+            for r in cur.fetchall() or []:
+                po_tot = _d6(r.get("po_total_amount") or r.get("total_amount"))
+                po_paid = _d6(r.get("po_paid_amount"))
+                po_rem = max(ZERO_D, _d6(po_tot - po_paid))
+                items.append(
+                    {
+                        "id": int(r["id"]),
+                        "apply_no": _clean_str(r.get("apply_no")),
+                        "audit_status": str(int(r.get("audit_status") or 0)),
+                        "settlement_type": _clean_str(r.get("settlement_type") or "PREPAY").upper(),
+                        "apply_amount": float(_d6(r.get("total_amount"))),
+                        "po_count": int(r.get("po_count") or 0),
+                        "po_audited_count": int(r.get("po_audited_count") or 0),
+                        "po_fin_approved_count": int(r.get("po_fin_approved_count") or 0),
+                        "po_total_amount": float(po_tot),
+                        "po_paid_amount": float(po_paid),
+                        "po_remain_amount": float(po_rem),
+                        "create_user": _clean_str(r.get("create_user")),
+                        "create_time": _serialize_row({"t": r.get("create_time")})["t"],
+                        "remark": _clean_str(r.get("remark")),
+                    }
+                )
+    return {"items": items}
 
 
 def list_expenses_and_income(tenant_id: int, biz_type: str = "", q: str = "") -> Dict[str, Any]:
@@ -1133,16 +1762,17 @@ def list_expenses_and_income(tenant_id: int, biz_type: str = "", q: str = "") ->
                 params,
             )
             items = []
-            tot_exp = 0.0
-            tot_inc = 0.0
+            tot_exp_d = ZERO_D
+            tot_inc_d = ZERO_D
             for r in cur.fetchall() or []:
-                amt = _round2(abs(_to_float(r.get("total_price") or r.get("change_amount"))))
+                amt_d = _d6(abs(_to_dec(r.get("total_price") or r.get("change_amount"))))
+                amt = float(amt_d)
                 st = _clean_str(r.get("status") or "0")
                 if st == "1":
                     if r.get("type") == "支出":
-                        tot_exp = round(tot_exp + amt, 2)
+                        tot_exp_d = _d6(tot_exp_d + amt_d)
                     else:
-                        tot_inc = round(tot_inc + amt, 2)
+                        tot_inc_d = _d6(tot_inc_d + amt_d)
                 items.append(
                     {
                         "id": int(r["id"]),
@@ -1161,9 +1791,9 @@ def list_expenses_and_income(tenant_id: int, biz_type: str = "", q: str = "") ->
     return {
         "items": items,
         "summary": {
-            "total_expense": tot_exp,
-            "total_income": tot_inc,
-            "net": round(tot_inc - tot_exp, 2),
+            "total_expense": float(tot_exp_d),
+            "total_income": float(tot_inc_d),
+            "net": float(_d6(tot_inc_d - tot_exp_d)),
         },
     }
 
@@ -1216,6 +1846,75 @@ def create_expense_or_income(tenant_id: int, user_id: int, payload: Dict[str, An
     return {"success": True, "id": ah_id, "bill_no": bill_no, "amount": amount}
 
 
+def create_external_inflow(
+    tenant_id: int,
+    user_id: int,
+    username: str,
+    payload: Dict[str, Any],
+) -> Dict[str, Any]:
+    """外部资金转入账户（如股东注资、外部对公/个人打款、退税补贴、银行利息等）：
+    自动生成已审核的收入凭证（SR...）并记入全量资金流水，严格满足财务对账恒等式。
+    """
+    account_id = int(payload.get("account_id") or 0)
+    amount = _round2(payload.get("amount"))
+    inflow_type = _clean_str(payload.get("inflow_type") or "外部转账")[:40] or "外部转账"
+    source_party = _clean_str(payload.get("source_party"))[:100]
+    remark = _clean_str(payload.get("remark"))[:300]
+    if not account_id:
+        raise ValueError("请选择转入账户")
+    if amount <= 0:
+        raise ValueError("转入金额必须大于 0")
+
+    parts = [f"[{inflow_type}]"]
+    if source_party:
+        parts.append(f"来源：{source_party}")
+    if remark:
+        parts.append(remark)
+    full_remark = " ".join(parts)[:500]
+    now = _now_str()
+
+    with _erp_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, name FROM jsh_account WHERE id=%s AND tenant_id=%s AND IFNULL(delete_flag,'0')!='1' LIMIT 1",
+                (account_id, tenant_id),
+            )
+            acc = cur.fetchone()
+            if not acc:
+                raise ValueError("目标资金账户不存在或已失效")
+
+            _ensure_default_in_out_items(cur, tenant_id)
+            cur.execute(
+                "SELECT id FROM jsh_in_out_item WHERE tenant_id=%s AND name='外部资金转入' AND IFNULL(delete_flag,'0')!='1' LIMIT 1",
+                (tenant_id,),
+            )
+            io_row = cur.fetchone()
+            io_id = int(io_row["id"]) if io_row else None
+
+            bill_no = _next_jsh_bill_no(cur, "SR")
+            cur.execute(
+                """
+                INSERT INTO jsh_account_head (
+                  type, creator, change_amount, discount_money, total_price,
+                  account_id, bill_no, bill_time, remark, file_name, status, source,
+                  tenant_id, delete_flag, is_valid, create_user, update_user
+                ) VALUES ('收入', %s, %s, 0, %s, %s, %s, %s, %s, '', '1', '0', %s, '0', 0, %s, %s)
+                """,
+                (user_id, amount, amount, account_id, bill_no, now, full_remark, tenant_id, username[:64], username[:64]),
+            )
+            ah_id = int(cur.lastrowid)
+            cur.execute(
+                """
+                INSERT INTO jsh_account_item (
+                  header_id, in_out_item_id, each_amount, remark, tenant_id, delete_flag, is_valid, create_user, update_user
+                ) VALUES (%s, %s, %s, %s, %s, '0', 0, %s, %s)
+                """,
+                (ah_id, io_id, amount, full_remark[:255], tenant_id, username[:64], username[:64]),
+            )
+            conn.commit()
+    return {"success": True, "id": ah_id, "bill_no": bill_no, "account_name": _clean_str(acc.get("name")), "amount": amount}
+
+
 def audit_finance_voucher(tenant_id: int, ah_id: int, status: str, audit_remark: str = "", allow_overdraft: bool = False) -> Dict[str, Any]:
     st = _clean_str(status)
     if st not in ("1", "4"):
@@ -1264,6 +1963,26 @@ def audit_finance_voucher(tenant_id: int, ah_id: int, status: str, audit_remark:
                             "UPDATE erp_outsource_order SET paid_process_fee = IFNULL(paid_process_fee, 0) + %s WHERE tenant_id = %s AND wo_no = %s AND is_valid = 0",
                             (pay_amt, tenant_id, wo_no),
                         )
+                cur.execute(
+                    "SELECT DISTINCT po_id FROM jsh_account_item WHERE header_id = %s AND po_id IS NOT NULL AND IFNULL(delete_flag,'0')!='1'",
+                    (int(ah_id),),
+                )
+                for it_po in cur.fetchall() or []:
+                    pid = int(it_po["po_id"])
+                    cur.execute(
+                        """
+                        SELECT COALESCE(SUM(-ai.each_amount), 0) AS settled
+                        FROM jsh_account_item ai
+                        JOIN jsh_account_head ah ON ah.id = ai.header_id AND IFNULL(ah.delete_flag,'0')!='1'
+                        WHERE ai.po_id = %s AND IFNULL(ai.delete_flag,'0')!='1' AND ah.status = '1'
+                        """,
+                        (pid,),
+                    )
+                    po_settled = float(max(ZERO_D, _d6((cur.fetchone() or {}).get("settled"))))
+                    cur.execute(
+                        "UPDATE erp_purchase_order SET paid_amount = %s WHERE id = %s AND tenant_id = %s",
+                        (po_settled, pid, tenant_id),
+                    )
                 cur.execute(
                     "SELECT bill_id FROM jsh_account_item WHERE header_id = %s AND bill_id IS NOT NULL AND IFNULL(delete_flag,'0')!='1'",
                     (int(ah_id),),
@@ -1383,15 +2102,31 @@ def reverse_finance_voucher(tenant_id: int, user_id: int, ah_id: int, reason: st
                 cur.execute(
                     """
                     INSERT INTO jsh_account_item (
-                      header_id, account_id, in_out_item_id, bill_id, need_debt, finish_debt,
+                      header_id, account_id, in_out_item_id, bill_id, po_id, need_debt, finish_debt,
                       each_amount, remark, tenant_id, delete_flag, is_valid
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, '0', 0)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, '0', 0)
                     """,
                     (
-                        rev_id, it.get("account_id"), it.get("in_out_item_id"), it.get("bill_id"),
+                        rev_id, it.get("account_id"), it.get("in_out_item_id"), it.get("bill_id"), it.get("po_id"),
                         it.get("need_debt"), it.get("finish_debt"), rev_each, rev_remark, tenant_id,
                     ),
                 )
+                if it.get("po_id"):
+                    pid = int(it["po_id"])
+                    cur.execute(
+                        """
+                        SELECT COALESCE(SUM(-ai.each_amount), 0) AS settled
+                        FROM jsh_account_item ai
+                        JOIN jsh_account_head ah ON ah.id = ai.header_id AND IFNULL(ah.delete_flag,'0')!='1'
+                        WHERE ai.po_id = %s AND IFNULL(ai.delete_flag,'0')!='1' AND ah.status = '1'
+                        """,
+                        (pid,),
+                    )
+                    po_settled = float(max(ZERO_D, _d6((cur.fetchone() or {}).get("settled"))))
+                    cur.execute(
+                        "UPDATE erp_purchase_order SET paid_amount = %s WHERE id = %s AND tenant_id = %s",
+                        (po_settled, pid, tenant_id),
+                    )
             # 若原单是委外加工费付款，同步冲回 paid_process_fee
             orig_rmk = _clean_str(orig.get("remark"))
             if orig.get("type") == "付款" and orig_rmk.startswith("[委外加工费 "):
@@ -1476,3 +2211,362 @@ def delete_in_out_item(tenant_id: int, item_id: int) -> Dict[str, Any]:
             )
             conn.commit()
     return {"success": True, "id": int(item_id)}
+
+
+def get_apply_purchase_and_payment_detail(tenant_id: int, apply_no: str) -> Dict[str, Any]:
+    """查询指定请购单下拆分的全部采购订单明细及关联付款流水（支持已付清请购单全链路溯源）。"""
+    ano = _clean_str(apply_no)
+    if not ano:
+        raise ValueError("请提供请购单号")
+
+    with _erp_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, apply_no, total_amount, audit_status, create_user, create_time, remark
+                FROM erp_purchase_apply
+                WHERE tenant_id = %s AND apply_no = %s AND is_valid = 0
+                LIMIT 1
+                """,
+                (tenant_id, ano),
+            )
+            ap = cur.fetchone()
+            if not ap:
+                raise ValueError(f"未找到请购单：{ano}")
+
+            cur.execute(
+                """
+                SELECT po.id, po.po_no, po.supplier_id, IFNULL(s.supplier, '') AS supplier_name,
+                       po.total_amount, po.paid_amount, po.settlement_type,
+                       po.order_status,
+                       po.create_time, po.remark
+                FROM erp_purchase_order po
+                LEFT JOIN jsh_supplier s ON s.id = po.supplier_id
+                WHERE po.tenant_id = %s AND po.apply_no = %s AND po.is_valid = 0
+                ORDER BY po.id ASC
+                """,
+                (tenant_id, ano),
+            )
+            po_rows = cur.fetchall() or []
+            po_ids = [int(p["id"]) for p in po_rows]
+            po_nos = [_clean_str(p.get("po_no")) for p in po_rows if _clean_str(p.get("po_no"))]
+
+            # 1. 各采购单物料明细汇总
+            po_items_map: Dict[int, List[Dict[str, Any]]] = {}
+            if po_ids:
+                ph = ",".join(["%s"] * len(po_ids))
+                cur.execute(
+                    f"""
+                    SELECT poi.po_id, poi.material_id, IFNULL(m.name, '') AS material_name,
+                           IFNULL(m.standard, '') AS standard,
+                           poi.ordered_qty, poi.received_qty, poi.unit_price, poi.amount AS all_price
+                    FROM erp_purchase_order_item poi
+                    LEFT JOIN jsh_material m ON m.id = poi.material_id
+                    WHERE poi.po_id IN ({ph}) AND poi.is_valid = 0
+                    ORDER BY poi.id ASC
+                    """,
+                    po_ids,
+                )
+                for it in (cur.fetchall() or []):
+                    pid = int(it["po_id"])
+                    po_items_map.setdefault(pid, []).append({
+                        "material_id": int(it["material_id"]),
+                        "material_name": _clean_str(it.get("material_name")),
+                        "standard": _clean_str(it.get("standard")),
+                        "ordered_qty": _to_float(it.get("ordered_qty"), 0.0),
+                        "received_qty": _to_float(it.get("received_qty"), 0.0),
+                        "unit_price": round(_to_float(it.get("unit_price"), 0.0), 6),
+                        "all_price": round(_to_float(it.get("all_price"), 0.0), 6),
+                    })
+
+            # 2. 查找关联付款单（经 jsh_account_item.po_id 或关联采购入库单 bill_id 或备注匹配）
+            po_pay_bills_map: Dict[int, List[str]] = {}
+            ah_ids: set = set()
+            if po_ids:
+                ph = ",".join(["%s"] * len(po_ids))
+                cur.execute(
+                    f"""
+                    SELECT ai.po_id, ah.id AS ah_id, ah.bill_no
+                    FROM jsh_account_item ai
+                    JOIN jsh_account_head ah ON ah.id = ai.header_id
+                    WHERE ah.tenant_id = %s AND ai.po_id IN ({ph})
+                      AND IFNULL(ai.delete_flag,'0') != '1'
+                      AND IFNULL(ah.delete_flag,'0') != '1'
+                    """,
+                    [tenant_id, *po_ids],
+                )
+                for r in (cur.fetchall() or []):
+                    pid = int(r["po_id"])
+                    bno = _clean_str(r.get("bill_no"))
+                    if bno and bno not in po_pay_bills_map.setdefault(pid, []):
+                        po_pay_bills_map[pid].append(bno)
+                    ah_ids.add(int(r["ah_id"]))
+
+            if po_nos:
+                ph_nos = ",".join(["%s"] * len(po_nos))
+                cur.execute(
+                    f"""
+                    SELECT DISTINCT ah.id AS ah_id, dh.link_number AS po_no, ah.bill_no
+                    FROM jsh_depot_head dh
+                    JOIN jsh_account_item ai ON ai.bill_id = dh.id AND IFNULL(ai.delete_flag,'0') != '1'
+                    JOIN jsh_account_head ah ON ah.id = ai.header_id AND IFNULL(ah.delete_flag,'0') != '1'
+                    WHERE dh.tenant_id = %s AND dh.link_number IN ({ph_nos})
+                      AND IFNULL(dh.delete_flag,'0') != '1'
+                    """,
+                    [tenant_id, *po_nos],
+                )
+                po_id_by_no = {_clean_str(p.get("po_no")): int(p["id"]) for p in po_rows}
+                for r in (cur.fetchall() or []):
+                    ah_ids.add(int(r["ah_id"]))
+                    pid = po_id_by_no.get(_clean_str(r.get("po_no")))
+                    bno = _clean_str(r.get("bill_no"))
+                    if pid and bno and bno not in po_pay_bills_map.setdefault(pid, []):
+                        po_pay_bills_map[pid].append(bno)
+
+            # 兜底按备注匹配请购单号
+            cur.execute(
+                """
+                SELECT id FROM jsh_account_head
+                WHERE tenant_id = %s AND type = '付款' AND IFNULL(delete_flag,'0') != '1'
+                  AND IFNULL(remark, '') LIKE %s
+                """,
+                (tenant_id, f"%{ano}%"),
+            )
+            for r in (cur.fetchall() or []):
+                ah_ids.add(int(r["id"]))
+
+            purchase_orders = []
+            tot_po_amt = 0.0
+            tot_paid_amt = 0.0
+            for p in po_rows:
+                pid = int(p["id"])
+                amt = round(_to_float(p.get("total_amount"), 0.0), 6)
+                paid = round(_to_float(p.get("paid_amount"), 0.0), 6)
+                remain = max(0.0, round(amt - paid, 6))
+                tot_po_amt = round(tot_po_amt + amt, 6)
+                tot_paid_amt = round(tot_paid_amt + paid, 6)
+                its = po_items_map.get(pid, [])
+                qty_sum = round(sum(x["ordered_qty"] for x in its), 4)
+                summary = "；".join(
+                    f"{x['material_name']}{' ' + x['standard'] if x['standard'] else ''} × {int(x['ordered_qty']) if abs(x['ordered_qty'] - round(x['ordered_qty'])) < 1e-6 else x['ordered_qty']}"
+                    for x in its
+                )
+                po_st = _clean_str(p.get("order_status") or "PENDING_AUDIT").upper()
+                purchase_orders.append({
+                    "id": pid,
+                    "po_no": _clean_str(p.get("po_no")),
+                    "supplier_id": p.get("supplier_id"),
+                    "supplier_name": _clean_str(p.get("supplier_name")),
+                    "materials_summary": summary,
+                    "total_qty": qty_sum,
+                    "total_price": amt,
+                    "paid_amount": paid,
+                    "remain_amount": remain,
+                    "settlement_type": _clean_str(p.get("settlement_type") or "PREPAY"),
+                    "order_status": po_st,
+                    "audit_status": 0 if po_st == "PENDING_AUDIT" else (4 if po_st in ("AUDIT_REJECTED", "FINANCE_REJECTED") else 1),
+                    "finance_status": 4 if po_st == "FINANCE_REJECTED" else (0 if po_st in ("PENDING_AUDIT", "AUDIT_REJECTED", "PENDING_FINANCE") else 1),
+                    "exec_status": {"COMPLETED_IN": 2, "PARTIAL_IN": 4, "SHIPPED": 3, "PURCHASING": 1}.get(po_st, 0),
+                    "pay_bill_nos": ", ".join(po_pay_bills_map.get(pid, [])),
+                    "create_time": str(p.get("create_time") or ""),
+                    "items": its,
+                })
+
+            payment_records = []
+            if ah_ids:
+                ph_ah = ",".join(["%s"] * len(ah_ids))
+                cur.execute(
+                    f"""
+                    SELECT ah.id, ah.bill_no, ah.organ_id, IFNULL(s.supplier, '') AS supplier_name,
+                           ah.account_id, IFNULL(a.name, '') AS account_name,
+                           ABS(COALESCE(ah.total_price, ah.change_amount, 0)) AS amount,
+                           ah.status, ah.bill_time, ah.remark
+                    FROM jsh_account_head ah
+                    LEFT JOIN jsh_supplier s ON s.id = ah.organ_id
+                    LEFT JOIN jsh_account a ON a.id = ah.account_id
+                    WHERE ah.id IN ({ph_ah}) AND IFNULL(ah.delete_flag,'0') != '1'
+                    ORDER BY ah.id DESC
+                    """,
+                    list(ah_ids),
+                )
+                for r in (cur.fetchall() or []):
+                    payment_records.append({
+                        "id": int(r["id"]),
+                        "bill_no": _clean_str(r.get("bill_no")),
+                        "supplier_name": _clean_str(r.get("supplier_name")),
+                        "account_name": _clean_str(r.get("account_name")),
+                        "amount": round(_to_float(r.get("amount"), 0.0), 6),
+                        "status": str(r.get("status") or "0"),
+                        "bill_time": str(r.get("bill_time") or ""),
+                        "remark": _clean_str(r.get("remark")),
+                    })
+
+    return {
+        "apply": {
+            "id": int(ap["id"]),
+            "apply_no": _clean_str(ap.get("apply_no")),
+            "apply_amount": round(_to_float(ap.get("total_amount"), 0.0), 6),
+            "po_count": len(purchase_orders),
+            "po_total_amount": tot_po_amt,
+            "po_paid_amount": tot_paid_amt,
+            "po_remain_amount": max(0.0, round(tot_po_amt - tot_paid_amt, 6)),
+            "create_user": _clean_str(ap.get("create_user")),
+            "create_time": str(ap.get("create_time") or ""),
+            "remark": _clean_str(ap.get("remark")),
+        },
+        "purchase_orders": purchase_orders,
+        "payment_records": payment_records,
+    }
+
+
+def get_sale_out_receipt_summary(tenant_id: int, depot_head_ids: List[int]) -> Dict[str, Dict[str, Any]]:
+    """批量查询销售出库单(XSCK)的真实收款状态：订金抵扣 + 出库现收 + 财务收款核销。"""
+    ids = [int(x) for x in (depot_head_ids or []) if str(x).isdigit()]
+    if not ids:
+        return {}
+    ph = ",".join(["%s"] * len(ids))
+    out: Dict[str, Dict[str, Any]] = {}
+    with _erp_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT dh.id, dh.link_number,
+                       ABS(COALESCE(dh.total_price, dh.discount_last_money, 0)) AS total_amount,
+                       ABS(COALESCE(dh.deposit, 0)) AS deposit_deduct,
+                       ABS(COALESCE(dh.change_amount, 0)) AS cash_received,
+                       (SELECT COALESCE(SUM(ABS(IFNULL(ai.each_amount, 0))), 0)
+                        FROM jsh_account_item ai
+                        JOIN jsh_account_head ah ON ah.id = ai.header_id
+                        WHERE ai.bill_id = dh.id AND IFNULL(ai.delete_flag,'0') != '1'
+                          AND ah.type = '收款' AND ah.status = '1' AND IFNULL(ah.delete_flag,'0') != '1') AS fin_received,
+                       (SELECT COALESCE(SUM(ABS(IFNULL(ai2.each_amount, 0))), 0)
+                        FROM jsh_account_item ai2
+                        JOIN jsh_account_head ah2 ON ah2.id = ai2.header_id
+                        WHERE ai2.bill_id = dh.id AND IFNULL(ai2.delete_flag,'0') != '1'
+                          AND ah2.type = '收款' AND ah2.status = '0' AND IFNULL(ah2.delete_flag,'0') != '1') AS pending_audit_received
+                FROM jsh_depot_head dh
+                WHERE dh.tenant_id = %s AND dh.id IN ({ph}) AND IFNULL(dh.delete_flag,'0') != '1'
+                """,
+                [tenant_id, *ids],
+            )
+            rows = cur.fetchall() or []
+            # 若出库单未填 deposit 抵扣，则参考关联销售订单预收定金
+            link_nos = list({_clean_str(r.get("link_number")) for r in rows if _clean_str(r.get("link_number"))})
+            so_dep_map: Dict[str, float] = {}
+            if link_nos:
+                ph_l = ",".join(["%s"] * len(link_nos))
+                cur.execute(
+                    f"SELECT so_no, COALESCE(deposit, 0) AS dep FROM erp_sale_order WHERE tenant_id=%s AND so_no IN ({ph_l}) AND is_valid=0",
+                    [tenant_id, *link_nos],
+                )
+                for sr in (cur.fetchall() or []):
+                    so_dep_map[_clean_str(sr.get("so_no"))] = _to_float(sr.get("dep"), 0.0)
+
+            for r in rows:
+                hid = int(r["id"])
+                tot = round(_to_float(r.get("total_amount"), 0.0), 6)
+                dep = _to_float(r.get("deposit_deduct"), 0.0)
+                if dep <= 0 and _clean_str(r.get("link_number")):
+                    dep = so_dep_map.get(_clean_str(r.get("link_number")), 0.0)
+                rec = round(dep + _to_float(r.get("cash_received"), 0.0) + _to_float(r.get("fin_received"), 0.0), 6)
+                if tot > 0:
+                    rec = min(tot, rec)
+                rem = round(max(0.0, tot - rec), 6)
+                st = "PAID" if (tot > 0 and rem <= 1e-4) else ("PARTIAL" if rec > 1e-4 else "UNPAID")
+                out[str(hid)] = {
+                    "total_amount": tot,
+                    "received_amount": rec,
+                    "remain_amount": rem,
+                    "pending_audit_amount": round(_to_float(r.get("pending_audit_received"), 0.0), 6),
+                    "payment_status": st,
+                }
+    return out
+
+
+def register_sale_receipt(
+    tenant_id: int,
+    user_id: int,
+    username: str,
+    payload: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    销售登记客户回款（严格遵守 DDD 边界：财务审核入账完全内聚在财务管理）：
+    - 仅生成 status='0'（待财务核账）的收款凭证，不动资金账户余额、不消减欠款；
+    - 统一由财务人员在「财务管理 → 应收与客户收款」确认到账并审核入账。
+    """
+    amount = round(_to_float(payload.get("amount"), 0.0), 6)
+    if amount <= 0:
+        raise ValueError("回款金额必须大于 0")
+    account_id = int(payload.get("account_id") or 0)
+    if not account_id:
+        raise ValueError("请选择收款账户")
+    customer_id = int(payload.get("customer_id") or 0) or None
+    bill_id = int(payload.get("bill_id") or 0) or None
+    sale_order_no = _clean_str(payload.get("sale_order_no"))[:64]
+    remark = _clean_str(payload.get("remark"))[:400]
+    status_str = "0"
+
+    with _erp_db() as conn:
+        with conn.cursor() as cur:
+            # 若仅传了销售订单号，自动关联其最近一张有效销售出库单以便财务精准核销
+            if not bill_id and sale_order_no:
+                cur.execute(
+                    """
+                    SELECT id, organ_id FROM jsh_depot_head
+                    WHERE tenant_id=%s AND link_number=%s AND type='出库' AND sub_type='销售'
+                      AND IFNULL(delete_flag,'0')!='1' AND status != '4'
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (tenant_id, sale_order_no),
+                )
+                dh = cur.fetchone()
+                if dh:
+                    bill_id = int(dh["id"])
+                    if not customer_id and dh.get("organ_id"):
+                        customer_id = int(dh["organ_id"])
+
+            if not customer_id and bill_id:
+                cur.execute("SELECT organ_id FROM jsh_depot_head WHERE id=%s AND tenant_id=%s LIMIT 1", (bill_id, tenant_id))
+                dh2 = cur.fetchone()
+                if dh2 and dh2.get("organ_id"):
+                    customer_id = int(dh2["organ_id"])
+
+            bill_no = _next_account_bill_no(cur, "SK")
+            tag_prefix = f"[销售回款登记:{sale_order_no}]" if sale_order_no else "[销售回款登记]"
+            full_remark = f"{tag_prefix} {remark}".strip()[:500]
+            cur.execute(
+                """
+                INSERT INTO jsh_account_head (
+                  type, organ_id, hands_person_id, creator, change_amount, total_price,
+                  account_id, bill_no, bill_time, remark, status, tenant_id, delete_flag, is_valid,
+                  create_user, update_user
+                ) VALUES ('收款', %s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s, %s, '0', 0, %s, %s)
+                """,
+                (
+                    customer_id, user_id, user_id, amount, amount,
+                    account_id, bill_no, full_remark, status_str, tenant_id,
+                    username[:64], username[:64],
+                ),
+            )
+            ah_id = int(cur.lastrowid)
+            cur.execute(
+                """
+                INSERT INTO jsh_account_item (
+                  header_id, account_id, each_amount, bill_id, need_debt, finish_debt,
+                  remark, tenant_id, delete_flag, is_valid, create_user, update_user
+                ) VALUES (%s, %s, %s, %s, %s, 0, %s, %s, '0', 0, %s, %s)
+                """,
+                (
+                    ah_id, account_id, amount, bill_id, amount,
+                    full_remark[:200], tenant_id, username[:64], username[:64],
+                ),
+            )
+            conn.commit()
+    return {
+        "success": True,
+        "id": ah_id,
+        "bill_no": bill_no,
+        "status": status_str,
+        "amount": amount,
+        "message": f"已提交回款凭证 {bill_no}，等待财务在「应收与客户收款」核账入账",
+    }

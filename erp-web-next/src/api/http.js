@@ -27,18 +27,46 @@ export function getSavedUser() {
   }
 }
 
+const inFlightWrites = new Set()
+
+function _writeKey(config) {
+  const m = String(config?.method || 'get').toUpperCase()
+  if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return ''
+  if (config?.data instanceof FormData) return ''
+  const url = `${config?.baseURL || ''}${config?.url || ''}`
+  let body = ''
+  try {
+    body = typeof config?.data === 'string' ? config.data : JSON.stringify(config?.data || {})
+  } catch {
+    body = ''
+  }
+  return `${m}:${url}:${body}`
+}
+
 function attachInterceptors(instance) {
   instance.interceptors.request.use((config) => {
     const token = getToken()
     if (token) {
       config.headers['X-Access-Token'] = token
     }
+    const wk = _writeKey(config)
+    if (wk) {
+      if (inFlightWrites.has(wk)) {
+        return Promise.reject(new Error('操作正在处理中，请勿重复点击'))
+      }
+      inFlightWrites.add(wk)
+      config._writeKey = wk
+    }
     return config
   })
 
   instance.interceptors.response.use(
-    (res) => res.data,
+    (res) => {
+      if (res?.config?._writeKey) inFlightWrites.delete(res.config._writeKey)
+      return res.data
+    },
     (err) => {
+      if (err?.config?._writeKey) inFlightWrites.delete(err.config._writeKey)
       const status = err?.response?.status
       const detail =
         err?.response?.data?.detail ||
@@ -75,10 +103,32 @@ export const apiHttp = attachInterceptors(
   })
 )
 
-export function fmtMoney(val, digits = 2) {
-  const n = Number(val || 0)
-  return Number.isFinite(n) ? n.toFixed(digits) : (0).toFixed(digits)
+export function roundDec(val, scale = 6) {
+  const n = Number(val)
+  if (!Number.isFinite(n)) return 0
+  const factor = Math.pow(10, scale)
+  return Math.round((n + Math.sign(n) * Number.EPSILON) * factor) / factor
 }
+
+export function sumDec(values = [], scale = 6) {
+  const factor = Math.pow(10, scale)
+  let totalInt = 0
+  for (const v of values) {
+    const n = Number(v || 0)
+    if (Number.isFinite(n)) {
+      totalInt += Math.round((n + Math.sign(n) * Number.EPSILON) * factor)
+    }
+  }
+  return totalInt / factor
+}
+
+export function fmtMoney(val, digits = 6) {
+  const n = roundDec(val || 0, 6)
+  if (!Number.isFinite(n)) return (0).toFixed(6)
+  return n.toFixed(6)
+}
+
+export const fmtSmartMoney = fmtMoney
 
 export function fmtNum(val, digits = 0) {
   const n = Number(val || 0)

@@ -674,9 +674,6 @@ public class MaterialController extends BaseController {
                     }
                     //税率
                     BigDecimal taxRate = BigDecimal.ZERO;
-                    if(supplier!=null && supplier.getTaxRate()!=null) {
-                        taxRate = supplier.getTaxRate();
-                    }
                     mvo.setTaxRate(taxRate);
                     //税额
                     BigDecimal taxMoney = BigDecimal.ZERO;

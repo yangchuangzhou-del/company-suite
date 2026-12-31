@@ -13,17 +13,13 @@
     <result column="enabled" jdbcType="BIT" property="enabled" />
     <result column="advance_in" jdbcType="DECIMAL" property="advanceIn" />
     <result column="begin_need_get" jdbcType="DECIMAL" property="beginNeedGet" />
-    <result column="begin_need_pay" jdbcType="DECIMAL" property="beginNeedPay" />
     <result column="all_need_get" jdbcType="DECIMAL" property="allNeedGet" />
     <result column="all_need_pay" jdbcType="DECIMAL" property="allNeedPay" />
-    <result column="fax" jdbcType="VARCHAR" property="fax" />
     <result column="telephone" jdbcType="VARCHAR" property="telephone" />
     <result column="address" jdbcType="VARCHAR" property="address" />
     <result column="tax_num" jdbcType="VARCHAR" property="taxNum" />
     <result column="bank_name" jdbcType="VARCHAR" property="bankName" />
     <result column="account_number" jdbcType="VARCHAR" property="accountNumber" />
-    <result column="tax_rate" jdbcType="DECIMAL" property="taxRate" />
-    <result column="sort" jdbcType="VARCHAR" property="sort" />
     <result column="creator" jdbcType="BIGINT" property="creator" />
     <result column="tenant_id" jdbcType="BIGINT" property="tenantId" />
     <result column="delete_flag" jdbcType="VARCHAR" property="deleteFlag" />
@@ -88,8 +84,8 @@
   </sql>
   <sql id="Base_Column_List">
     id, supplier, contacts, phone_num, email, description, isystem, type, enabled, advance_in, 
-    begin_need_get, begin_need_pay, all_need_get, all_need_pay, fax, telephone, address, 
-    tax_num, bank_name, account_number, tax_rate, sort, creator, tenant_id, delete_flag
+    begin_need_get, all_need_get, all_need_pay, telephone, address, 
+    tax_num, bank_name, account_number, creator, tenant_id, delete_flag
   </sql>
   <select id="selectByExample" parameterType="com.jsh.erp.datasource.entities.SupplierExample" resultMap="BaseResultMap">
     select
@@ -125,20 +121,20 @@
     insert into jsh_supplier (id, supplier, contacts, 
       phone_num, email, description, 
       isystem, type, enabled, 
-      advance_in, begin_need_get, begin_need_pay, 
-      all_need_get, all_need_pay, fax, 
+      advance_in, begin_need_get, 
+      all_need_get, all_need_pay, 
       telephone, address, tax_num, 
-      bank_name, account_number, tax_rate, 
-      sort, creator, tenant_id, 
+      bank_name, account_number, 
+      creator, tenant_id, 
       delete_flag)
     values (#{id,jdbcType=BIGINT}, #{supplier,jdbcType=VARCHAR}, #{contacts,jdbcType=VARCHAR}, 
       #{phoneNum,jdbcType=VARCHAR}, #{email,jdbcType=VARCHAR}, #{description,jdbcType=VARCHAR}, 
       #{isystem,jdbcType=TINYINT}, #{type,jdbcType=VARCHAR}, #{enabled,jdbcType=BIT}, 
-      #{advanceIn,jdbcType=DECIMAL}, #{beginNeedGet,jdbcType=DECIMAL}, #{beginNeedPay,jdbcType=DECIMAL}, 
-      #{allNeedGet,jdbcType=DECIMAL}, #{allNeedPay,jdbcType=DECIMAL}, #{fax,jdbcType=VARCHAR}, 
+      #{advanceIn,jdbcType=DECIMAL}, #{beginNeedGet,jdbcType=DECIMAL}, 
+      #{allNeedGet,jdbcType=DECIMAL}, #{allNeedPay,jdbcType=DECIMAL}, 
       #{telephone,jdbcType=VARCHAR}, #{address,jdbcType=VARCHAR}, #{taxNum,jdbcType=VARCHAR}, 
-      #{bankName,jdbcType=VARCHAR}, #{accountNumber,jdbcType=VARCHAR}, #{taxRate,jdbcType=DECIMAL}, 
-      #{sort,jdbcType=VARCHAR}, #{creator,jdbcType=BIGINT}, #{tenantId,jdbcType=BIGINT}, 
+      #{bankName,jdbcType=VARCHAR}, #{accountNumber,jdbcType=VARCHAR}, 
+      #{creator,jdbcType=BIGINT}, #{tenantId,jdbcType=BIGINT}, 
       #{deleteFlag,jdbcType=VARCHAR})
   </insert>
   <insert id="insertSelective" parameterType="com.jsh.erp.datasource.entities.Supplier">
@@ -177,17 +173,11 @@
       <if test="beginNeedGet != null">
         begin_need_get,
       </if>
-      <if test="beginNeedPay != null">
-        begin_need_pay,
-      </if>
       <if test="allNeedGet != null">
         all_need_get,
       </if>
       <if test="allNeedPay != null">
         all_need_pay,
-      </if>
-      <if test="fax != null">
-        fax,
       </if>
       <if test="telephone != null">
         telephone,
@@ -203,12 +193,6 @@
       </if>
       <if test="accountNumber != null">
         account_number,
-      </if>
-      <if test="taxRate != null">
-        tax_rate,
-      </if>
-      <if test="sort != null">
-        sort,
       </if>
       <if test="creator != null">
         creator,
@@ -254,17 +238,11 @@
       <if test="beginNeedGet != null">
         #{beginNeedGet,jdbcType=DECIMAL},
       </if>
-      <if test="beginNeedPay != null">
-        #{beginNeedPay,jdbcType=DECIMAL},
-      </if>
       <if test="allNeedGet != null">
         #{allNeedGet,jdbcType=DECIMAL},
       </if>
       <if test="allNeedPay != null">
         #{allNeedPay,jdbcType=DECIMAL},
-      </if>
-      <if test="fax != null">
-        #{fax,jdbcType=VARCHAR},
       </if>
       <if test="telephone != null">
         #{telephone,jdbcType=VARCHAR},
@@ -280,12 +258,6 @@
       </if>
       <if test="accountNumber != null">
         #{accountNumber,jdbcType=VARCHAR},
-      </if>
-      <if test="taxRate != null">
-        #{taxRate,jdbcType=DECIMAL},
-      </if>
-      <if test="sort != null">
-        #{sort,jdbcType=VARCHAR},
       </if>
       <if test="creator != null">
         #{creator,jdbcType=BIGINT},
@@ -340,17 +312,11 @@
       <if test="record.beginNeedGet != null">
         begin_need_get = #{record.beginNeedGet,jdbcType=DECIMAL},
       </if>
-      <if test="record.beginNeedPay != null">
-        begin_need_pay = #{record.beginNeedPay,jdbcType=DECIMAL},
-      </if>
       <if test="record.allNeedGet != null">
         all_need_get = #{record.allNeedGet,jdbcType=DECIMAL},
       </if>
       <if test="record.allNeedPay != null">
         all_need_pay = #{record.allNeedPay,jdbcType=DECIMAL},
-      </if>
-      <if test="record.fax != null">
-        fax = #{record.fax,jdbcType=VARCHAR},
       </if>
       <if test="record.telephone != null">
         telephone = #{record.telephone,jdbcType=VARCHAR},
@@ -366,12 +332,6 @@
       </if>
       <if test="record.accountNumber != null">
         account_number = #{record.accountNumber,jdbcType=VARCHAR},
-      </if>
-      <if test="record.taxRate != null">
-        tax_rate = #{record.taxRate,jdbcType=DECIMAL},
-      </if>
-      <if test="record.sort != null">
-        sort = #{record.sort,jdbcType=VARCHAR},
       </if>
       <if test="record.creator != null">
         creator = #{record.creator,jdbcType=BIGINT},
@@ -400,17 +360,13 @@
       enabled = #{record.enabled,jdbcType=BIT},
       advance_in = #{record.advanceIn,jdbcType=DECIMAL},
       begin_need_get = #{record.beginNeedGet,jdbcType=DECIMAL},
-      begin_need_pay = #{record.beginNeedPay,jdbcType=DECIMAL},
       all_need_get = #{record.allNeedGet,jdbcType=DECIMAL},
       all_need_pay = #{record.allNeedPay,jdbcType=DECIMAL},
-      fax = #{record.fax,jdbcType=VARCHAR},
       telephone = #{record.telephone,jdbcType=VARCHAR},
       address = #{record.address,jdbcType=VARCHAR},
       tax_num = #{record.taxNum,jdbcType=VARCHAR},
       bank_name = #{record.bankName,jdbcType=VARCHAR},
       account_number = #{record.accountNumber,jdbcType=VARCHAR},
-      tax_rate = #{record.taxRate,jdbcType=DECIMAL},
-      sort = #{record.sort,jdbcType=VARCHAR},
       creator = #{record.creator,jdbcType=BIGINT},
       tenant_id = #{record.tenantId,jdbcType=BIGINT},
       delete_flag = #{record.deleteFlag,jdbcType=VARCHAR}
@@ -451,17 +407,11 @@
       <if test="beginNeedGet != null">
         begin_need_get = #{beginNeedGet,jdbcType=DECIMAL},
       </if>
-      <if test="beginNeedPay != null">
-        begin_need_pay = #{beginNeedPay,jdbcType=DECIMAL},
-      </if>
       <if test="allNeedGet != null">
         all_need_get = #{allNeedGet,jdbcType=DECIMAL},
       </if>
       <if test="allNeedPay != null">
         all_need_pay = #{allNeedPay,jdbcType=DECIMAL},
-      </if>
-      <if test="fax != null">
-        fax = #{fax,jdbcType=VARCHAR},
       </if>
       <if test="telephone != null">
         telephone = #{telephone,jdbcType=VARCHAR},
@@ -477,12 +427,6 @@
       </if>
       <if test="accountNumber != null">
         account_number = #{accountNumber,jdbcType=VARCHAR},
-      </if>
-      <if test="taxRate != null">
-        tax_rate = #{taxRate,jdbcType=DECIMAL},
-      </if>
-      <if test="sort != null">
-        sort = #{sort,jdbcType=VARCHAR},
       </if>
       <if test="creator != null">
         creator = #{creator,jdbcType=BIGINT},
@@ -508,17 +452,13 @@
       enabled = #{enabled,jdbcType=BIT},
       advance_in = #{advanceIn,jdbcType=DECIMAL},
       begin_need_get = #{beginNeedGet,jdbcType=DECIMAL},
-      begin_need_pay = #{beginNeedPay,jdbcType=DECIMAL},
       all_need_get = #{allNeedGet,jdbcType=DECIMAL},
       all_need_pay = #{allNeedPay,jdbcType=DECIMAL},
-      fax = #{fax,jdbcType=VARCHAR},
       telephone = #{telephone,jdbcType=VARCHAR},
       address = #{address,jdbcType=VARCHAR},
       tax_num = #{taxNum,jdbcType=VARCHAR},
       bank_name = #{bankName,jdbcType=VARCHAR},
       account_number = #{accountNumber,jdbcType=VARCHAR},
-      tax_rate = #{taxRate,jdbcType=DECIMAL},
-      sort = #{sort,jdbcType=VARCHAR},
       creator = #{creator,jdbcType=BIGINT},
       tenant_id = #{tenantId,jdbcType=BIGINT},
       delete_flag = #{deleteFlag,jdbcType=VARCHAR}

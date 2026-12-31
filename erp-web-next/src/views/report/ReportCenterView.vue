@@ -6,6 +6,18 @@
         <p class="page-subtitle">{{ cfg.subtitle }}</p>
       </div>
       <div class="filter-right">
+        <el-select
+          v-if="cfg.useRealStock"
+          v-model="materialType"
+          placeholder="全部类型"
+          clearable
+          style="width: 118px;"
+          @change="onSearch"
+        >
+          <el-option label="原材料" value="RAW" />
+          <el-option label="成品" value="PRODUCT" />
+          <el-option label="半成品" value="SEMI" />
+        </el-select>
         <el-date-picker
           v-if="cfg.needDate"
           v-model="dateRange"
@@ -43,10 +55,15 @@
           show-overflow-tooltip
         >
           <template #default="{ row }">
-            <span v-if="col.money">¥{{ fmtMoney(row[col.prop], col.digits ?? 2) }}</span>
-            <span v-else-if="col.num">{{ fmtNum(row[col.prop], col.digits ?? 0) }}</span>
+            <span v-if="col.money" class="mono-code">¥{{ fmtMoney(row[col.prop], col.digits ?? 2) }}</span>
+            <span v-else-if="col.num" class="mono-code" :style="col.bold ? 'font-weight: 700;' : ''">{{ fmtNum(row[col.prop], col.digits ?? 0) }}</span>
             <span v-else-if="col.mono" class="mono-code">{{ row[col.prop] || '-' }}</span>
             <span v-else>{{ row[col.prop] ?? '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="cfg.useRealStock" label="操作" width="95" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-button link size="small" @click="openStockDetail(row)">库存明细</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -60,13 +77,109 @@
         @current-change="loadData"
       />
     </div>
+
+    <!-- 物料真实库存分布抽屉（各仓库 + 委外加工厂） -->
+    <el-drawer
+      v-model="stockDetailVisible"
+      :title="stockDetailData?.material ? `真实库存分布 — ${stockDetailData.material.name}` : '真实库存分布'"
+      size="62%"
+    >
+      <div v-loading="stockDetailLoading">
+        <template v-if="stockDetailData?.material">
+          <div
+            :style="{
+              display: 'grid',
+              gridTemplateColumns: cfg.hidePrice ? 'repeat(3, 1fr)' : 'repeat(4, 1fr)',
+              gap: '10px',
+              marginBottom: '16px',
+              padding: '12px 14px',
+              border: '1px solid var(--cs-border)',
+              borderRadius: '6px'
+            }"
+          >
+            <div>
+              <div style="font-size: 12px; color: var(--cs-ink-muted);">在仓库存</div>
+              <div class="mono-code" style="font-size: 18px; font-weight: 600; margin-top: 2px;">{{ fmtNum(stockDetailData.material.in_depot_stock, 0) }}</div>
+            </div>
+            <div>
+              <div style="font-size: 12px; color: var(--cs-ink-muted);">委外外发在厂</div>
+              <div class="mono-code" style="font-size: 18px; font-weight: 600; margin-top: 2px;">{{ fmtNum(stockDetailData.material.outsource_stock, 0) }}</div>
+            </div>
+            <div>
+              <div style="font-size: 12px; color: var(--cs-ink-muted);">真实总库存（在仓 + 外发）</div>
+              <div class="mono-code" style="font-size: 18px; font-weight: 700; margin-top: 2px;">{{ fmtNum(stockDetailData.material.real_total_stock, 0) }}</div>
+            </div>
+            <div v-if="!cfg.hidePrice">
+              <div style="font-size: 12px; color: var(--cs-ink-muted);">真实库存货值</div>
+              <div class="mono-code" style="font-size: 15px; font-weight: 600; margin-top: 4px;">¥{{ fmtMoney(stockDetailData.material.real_stock_value, 6) }}</div>
+            </div>
+          </div>
+
+          <div style="font-size: 13px; font-weight: 600; margin: 12px 0 8px;">各仓库在库明细（按本仓货架精准分布）</div>
+          <el-table :data="stockDetailData.by_depot || []" size="small" empty-text="当前各仓库无在库数量">
+            <el-table-column prop="depot_name" label="仓库名称" width="120" />
+            <el-table-column prop="depot_code" label="仓库编码" width="88">
+              <template #default="{ row }"><span class="mono-code">{{ row.depot_code || '-' }}</span></template>
+            </el-table-column>
+            <el-table-column label="货架分布（货架位 · 数量）" min-width="260">
+              <template #default="{ row }">
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0;">
+                  <span
+                    v-for="sh in (row.shelves || [])"
+                    :key="sh.location_code"
+                    class="mono-tag"
+                    style="display: inline-flex; align-items: center; gap: 4px; background: #f4f4f5; color: #18181b; border: 1px solid #e4e4e7;"
+                  >
+                    <span>{{ sh.location_code }}</span>
+                    <span style="color: #71717a;">·</span>
+                    <b>{{ fmtNum(sh.qty, 0) }}</b>
+                  </span>
+                  <span
+                    v-if="Number(row.unallocated_qty || 0) > 0"
+                    class="mono-tag"
+                    style="color: #71717a; background: #fafafa; border: 1px dashed #d4d4d8;"
+                  >
+                    未指定货架 · {{ fmtNum(row.unallocated_qty, 0) }}
+                  </span>
+                  <span v-if="!(row.shelves || []).length && !(Number(row.unallocated_qty || 0) > 0)" style="color: #a1a1aa;">-</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="本仓合计" width="100" align="right">
+              <template #default="{ row }"><span class="mono-code" style="font-weight: 600;">{{ fmtNum(row.current_number, 0) }}</span></template>
+            </el-table-column>
+          </el-table>
+
+          <div style="font-size: 13px; font-weight: 600; margin: 18px 0 8px;">委外加工厂外发在厂明细</div>
+          <el-table :data="stockDetailData.by_outsource || []" size="small" empty-text="当前无委外加工厂外发在厂库存">
+            <el-table-column prop="wo_no" label="委外单号" width="165">
+              <template #default="{ row }"><span class="mono-code">{{ row.wo_no }}</span></template>
+            </el-table-column>
+            <el-table-column prop="vendor_name" label="委外加工厂" min-width="120" show-overflow-tooltip />
+            <el-table-column prop="bom_name" label="关联 BOM" min-width="120" show-overflow-tooltip />
+            <el-table-column label="已发料" width="76" align="right">
+              <template #default="{ row }"><span class="mono-code">{{ fmtNum(row.issued_qty, 0) }}</span></template>
+            </el-table-column>
+            <el-table-column label="已退料" width="76" align="right">
+              <template #default="{ row }"><span class="mono-code">{{ fmtNum(row.returned_qty, 0) }}</span></template>
+            </el-table-column>
+            <el-table-column label="完工已耗" width="84" align="right">
+              <template #default="{ row }"><span class="mono-code">{{ fmtNum(row.consumed_qty, 0) }}</span></template>
+            </el-table-column>
+            <el-table-column label="外发在厂剩余" width="108" align="right">
+              <template #default="{ row }"><span class="mono-code" style="font-weight: 700;">{{ fmtNum(row.wip_qty, 0) }}</span></template>
+            </el-table-column>
+          </el-table>
+        </template>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { erpHttp, fmtMoney, fmtNum } from '@/api/http'
+import { apiHttp, erpHttp, fmtMoney, fmtNum } from '@/api/http'
 
 const props = defineProps({ reportKey: { type: String, required: true } })
 
@@ -79,21 +192,44 @@ function defaultRange() {
 }
 
 const REPORT_CONFIGS = {
-  MATERIAL_STOCK: {
+  WAREHOUSE_REAL_STOCK: {
     title: '实时库存',
-    subtitle: '各商品当前全厂库存数量、单价与库存金额汇总',
-    url: '/material/getListWithStock',
-    searchKey: 'materialParam',
-    searchPlaceholder: '条码 / 名称 / 规格',
-    extraParams: { materialParam: '', zeroStock: 0 },
+    subtitle: '仓库实物实时数量视图：真实总库存 = 在仓库存 + 委外外发在厂，点击「库存明细」可查各仓货架与加工厂分布',
+    useRealStock: true,
+    hidePrice: true,
+    url: '/erp-v2/reports/real-stock',
+    searchKey: 'q',
+    searchPlaceholder: '条码 / 名称 / 规格 / 货架',
     columns: [
-      { prop: 'mBarCode', label: '条码', width: 145, mono: true },
-      { prop: 'name', label: '商品名称', minWidth: 160 },
-      { prop: 'standard', label: '规格', minWidth: 140 },
-      { prop: 'unitName', label: '单位', width: 70, align: 'center' },
-      { prop: 'currentStock', label: '当前库存', width: 100, align: 'right', num: true },
-      { prop: 'purchaseDecimal', label: '采购单价', width: 105, align: 'right', money: true, digits: 4 },
-      { prop: 'currentStockPrice', label: '库存金额', width: 120, align: 'right', money: true }
+      { prop: 'bar_code', label: '条码', width: 135, mono: true },
+      { prop: 'name', label: '商品 / 物料名称', minWidth: 160 },
+      { prop: 'standard', label: '规格', minWidth: 170 },
+      { prop: 'position', label: '货架', width: 125, mono: true },
+      { prop: 'unit', label: '单位', width: 68, align: 'center' },
+      { prop: 'in_depot_stock', label: '在仓库存', width: 100, align: 'right', num: true },
+      { prop: 'outsource_stock', label: '委外外发', width: 100, align: 'right', num: true },
+      { prop: 'real_total_stock', label: '真实总库存', width: 110, align: 'right', num: true, bold: true }
+    ]
+  },
+  MATERIAL_STOCK: {
+    title: '库存货值统计',
+    subtitle: '全厂库存资产与货值核算：真实总库存（在仓 + 委外外发）× 成本价 = 真实库存货值',
+    useRealStock: true,
+    hidePrice: false,
+    url: '/erp-v2/reports/real-stock',
+    searchKey: 'q',
+    searchPlaceholder: '条码 / 名称 / 规格 / 货架',
+    columns: [
+      { prop: 'bar_code', label: '条码', width: 135, mono: true },
+      { prop: 'name', label: '商品 / 物料名称', minWidth: 145 },
+      { prop: 'standard', label: '规格', minWidth: 160 },
+      { prop: 'position', label: '货架', width: 120, mono: true },
+      { prop: 'unit', label: '单位', width: 64, align: 'center' },
+      { prop: 'in_depot_stock', label: '在仓库存', width: 92, align: 'right', num: true },
+      { prop: 'outsource_stock', label: '委外外发', width: 92, align: 'right', num: true },
+      { prop: 'real_total_stock', label: '真实总库存', width: 102, align: 'right', num: true, bold: true },
+      { prop: 'unit_price', label: '成本价', width: 112, align: 'right', money: true, digits: 6 },
+      { prop: 'real_stock_value', label: '真实库存货值', width: 128, align: 'right', money: true, digits: 6 }
     ]
   },
   STOCK_WARNING: {
@@ -208,89 +344,6 @@ const REPORT_CONFIGS = {
       { prop: 'thisMonthAmount', label: '本月发生额', width: 125, align: 'right', money: true },
       { prop: 'currentAmount', label: '当前余额', width: 125, align: 'right', money: true }
     ]
-  },
-  IN_DETAIL: {
-    title: '入库明细',
-    subtitle: '全仓库采购入库、委外完工入库与其它入库逐笔流水',
-    url: '/depotHead/findInOutDetail',
-    needDate: true,
-    searchKey: 'materialParam',
-    extraParams: { type: '入库', number: '', materialParam: '', remark: '' },
-    columns: [
-      { prop: 'number', label: '单据编号', width: 170, mono: true },
-      { prop: 'mname', label: '商品名称', minWidth: 150 },
-      { prop: 'standard', label: '规格', minWidth: 120 },
-      { prop: 'dname', label: '仓库', width: 105 },
-      { prop: 'operNumber', label: '数量', width: 85, align: 'right', num: true },
-      { prop: 'unitPrice', label: '单价', width: 95, align: 'right', money: true, digits: 4 },
-      { prop: 'allPrice', label: '金额', width: 105, align: 'right', money: true },
-      { prop: 'otime', label: '日期', width: 150 }
-    ]
-  },
-  OUT_DETAIL: {
-    title: '出库明细',
-    subtitle: '全仓库销售出库、委外发料与其它出库逐笔流水',
-    url: '/depotHead/findInOutDetail',
-    needDate: true,
-    searchKey: 'materialParam',
-    extraParams: { type: '出库', number: '', materialParam: '', remark: '' },
-    columns: [
-      { prop: 'number', label: '单据编号', width: 170, mono: true },
-      { prop: 'mname', label: '商品名称', minWidth: 150 },
-      { prop: 'standard', label: '规格', minWidth: 120 },
-      { prop: 'dname', label: '仓库', width: 105 },
-      { prop: 'operNumber', label: '数量', width: 85, align: 'right', num: true },
-      { prop: 'unitPrice', label: '单价', width: 95, align: 'right', money: true, digits: 4 },
-      { prop: 'allPrice', label: '金额', width: 105, align: 'right', money: true },
-      { prop: 'otime', label: '日期', width: 150 }
-    ]
-  },
-  ALLOCATION_DETAIL: {
-    title: '调拨明细',
-    subtitle: '仓库间库存调拨逐笔记录',
-    url: '/depotHead/findAllocationDetail',
-    needDate: true,
-    searchKey: 'materialParam',
-    extraParams: { subType: '调拨', number: '', materialParam: '', remark: '' },
-    columns: [
-      { prop: 'number', label: '调拨单号', width: 170, mono: true },
-      { prop: 'mname', label: '商品名称', minWidth: 150 },
-      { prop: 'dname', label: '调出仓', width: 110 },
-      { prop: 'sname', label: '调入仓', width: 110 },
-      { prop: 'operNumber', label: '数量', width: 85, align: 'right', num: true },
-      { prop: 'allPrice', label: '金额', width: 105, align: 'right', money: true },
-      { prop: 'otime', label: '日期', width: 150 }
-    ]
-  },
-  IN_MATERIAL_COUNT: {
-    title: '入库汇总',
-    subtitle: '按商品汇总统计周期内入库总量与金额',
-    url: '/depotHead/findInOutMaterialCount',
-    needDate: true,
-    searchKey: 'materialParam',
-    extraParams: { type: '入库', materialParam: '' },
-    columns: [
-      { prop: 'barCode', label: '条码', width: 140, mono: true },
-      { prop: 'mName', label: '商品名称', minWidth: 160 },
-      { prop: 'standard', label: '规格', minWidth: 130 },
-      { prop: 'numSum', label: '入库总数', width: 100, align: 'right', num: true },
-      { prop: 'priceSum', label: '入库总额', width: 120, align: 'right', money: true }
-    ]
-  },
-  OUT_MATERIAL_COUNT: {
-    title: '出库汇总',
-    subtitle: '按商品汇总统计周期内出库总量与金额',
-    url: '/depotHead/findInOutMaterialCount',
-    needDate: true,
-    searchKey: 'materialParam',
-    extraParams: { type: '出库', materialParam: '' },
-    columns: [
-      { prop: 'barCode', label: '条码', width: 140, mono: true },
-      { prop: 'mName', label: '商品名称', minWidth: 160 },
-      { prop: 'standard', label: '规格', minWidth: 130 },
-      { prop: 'numSum', label: '出库总数', width: 100, align: 'right', num: true },
-      { prop: 'priceSum', label: '出库总额', width: 120, align: 'right', money: true }
-    ]
   }
 }
 
@@ -301,11 +354,30 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = 20
 const keyword = ref('')
+const materialType = ref('')
 const dateRange = ref(defaultRange())
+const stockDetailVisible = ref(false)
+const stockDetailLoading = ref(false)
+const stockDetailData = ref(null)
 
 function onSearch() {
   page.value = 1
   loadData()
+}
+
+async function openStockDetail(row) {
+  stockDetailVisible.value = true
+  stockDetailLoading.value = true
+  stockDetailData.value = null
+  try {
+    stockDetailData.value = await apiHttp.get(`/erp-v2/reports/real-stock/${row.id}/detail`, {
+      params: { hide_price: Boolean(cfg.value.hidePrice) }
+    })
+  } catch (e) {
+    ElMessage.error(e.message || '加载真实库存明细失败')
+  } finally {
+    stockDetailLoading.value = false
+  }
 }
 
 async function loadData() {
@@ -313,6 +385,20 @@ async function loadData() {
   rows.value = []
   total.value = 0
   try {
+    if (cfg.value.useRealStock) {
+      const res = await apiHttp.get(cfg.value.url, {
+        params: {
+          q: keyword.value.trim(),
+          material_type: materialType.value || '',
+          page: page.value,
+          page_size: pageSize,
+          hide_price: Boolean(cfg.value.hidePrice)
+        }
+      })
+      rows.value = res?.items || []
+      total.value = Number(res?.total ?? rows.value.length)
+      return
+    }
     const params = {
       currentPage: page.value,
       pageSize,

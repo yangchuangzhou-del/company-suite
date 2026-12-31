@@ -15,19 +15,31 @@
       </div>
 
       <nav class="nav-scroll">
-        <div v-for="group in NAV_GROUPS" :key="group.key" class="nav-group">
-          <div v-if="!collapsed" class="nav-group-label">{{ group.title }}</div>
-          <router-link
-            v-for="item in group.items"
-            :key="item.path"
-            :to="item.path"
-            class="nav-item"
-            :class="{ active: route.path === item.path }"
-            :title="collapsed ? item.title : ''"
+        <div v-for="group in visibleNavGroups" :key="group.key" class="nav-group">
+          <div
+            v-if="!collapsed && group.items.length > 1"
+            class="nav-group-header"
+            :class="{ active: isGroupActive(group) }"
+            @click="toggleGroup(group.key)"
           >
-            <el-icon class="nav-icon"><component :is="item.icon" /></el-icon>
-            <span v-if="!collapsed" class="nav-label">{{ item.title }}</span>
-          </router-link>
+            <span>{{ group.title }}</span>
+            <span v-if="group.key === 'finance' && pendingPrepayPoCount > 0" class="nav-badge">{{ pendingPrepayPoCount }}</span>
+            <el-icon class="group-arrow" :class="{ open: openGroups[group.key] }"><ArrowRight /></el-icon>
+          </div>
+          <div v-show="collapsed || group.items.length === 1 || openGroups[group.key]" class="nav-group-items">
+            <router-link
+              v-for="item in group.items"
+              :key="item.path"
+              :to="item.path"
+              class="nav-item"
+              :class="{ active: route.path === item.path }"
+              :title="collapsed ? item.title : ''"
+            >
+              <el-icon class="nav-icon"><component :is="item.icon" /></el-icon>
+              <span v-if="!collapsed" class="nav-label">{{ item.title }}</span>
+              <span v-if="!collapsed && item.path === '/finance/money-out' && pendingPrepayPoCount > 0" class="nav-badge">{{ pendingPrepayPoCount }}</span>
+            </router-link>
+          </div>
         </div>
       </nav>
 
@@ -94,18 +106,74 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NAV_GROUPS } from '@/router'
-import { authState, logoutSession } from '@/stores/auth'
+import { authState, logoutSession, loadPermissions, hasMenuPrefix } from '@/stores/auth'
+import { apiHttp } from '@/api/http'
 
 const route = useRoute()
 const router = useRouter()
 const collapsed = ref(false)
 const quickTarget = ref('')
+const pendingPrepayPoCount = ref(0)
+const openGroups = reactive({
+  production: true
+})
+
+const visibleNavGroups = computed(() =>
+  NAV_GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter((it) => hasMenuPrefix(it.permPrefix || g.permPrefix))
+  })).filter((g) => g.items.length > 0)
+)
+
+async function refreshPendingPrepayBadge() {
+  if (!hasMenuPrefix('0704')) {
+    pendingPrepayPoCount.value = 0
+    return
+  }
+  try {
+    const r = await apiHttp.get('/erp-v2/finance/payables')
+    pendingPrepayPoCount.value = (r?.pending || []).filter(
+      (x) => x.kind === 'PURCHASE_ORDER' && Number(x.finance_status) === 0
+    ).length
+  } catch {
+    // ignore
+  }
+}
+
+onMounted(async () => {
+  await loadPermissions()
+  refreshPendingPrepayBadge()
+  window.addEventListener('cs-finance-updated', refreshPendingPrepayBadge)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('cs-finance-updated', refreshPendingPrepayBadge)
+})
+
+function isGroupActive(group) {
+  return group.items.some((it) => it.path === route.path)
+}
+
+function toggleGroup(key) {
+  openGroups[key] = !openGroups[key]
+}
+
+watch(
+  () => route.path,
+  (p) => {
+    const matched = NAV_GROUPS.find((g) => g.items.some((it) => it.path === p))
+    if (matched) {
+      openGroups[matched.key] = true
+    }
+  },
+  { immediate: true }
+)
 
 const allMenuOptions = computed(() =>
-  NAV_GROUPS.flatMap((g) => g.items.map((it) => ({ ...it, group: g.title })))
+  visibleNavGroups.value.flatMap((g) => g.items.map((it) => ({ ...it, group: g.title })))
 )
 
 const displayName = computed(
@@ -190,15 +258,46 @@ async function onUserCommand(cmd) {
 }
 
 .nav-group {
-  margin-bottom: 16px;
+  margin-bottom: 6px;
 }
 
-.nav-group-label {
-  padding: 0 10px 6px;
+.nav-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #52525b;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.nav-group-header:hover {
+  background: #f1f1f4;
+  color: #18181b;
+}
+
+.nav-group-header.active {
+  color: #18181b;
+}
+
+.group-arrow {
   font-size: 11px;
-  font-weight: 500;
   color: #a1a1aa;
-  letter-spacing: 0.04em;
+  transition: transform 0.18s ease;
+}
+
+.group-arrow.open {
+  transform: rotate(90deg);
+}
+
+.nav-group-items {
+  padding-top: 2px;
+  padding-left: 6px;
 }
 
 .nav-item {
@@ -359,5 +458,21 @@ async function onUserCommand(cmd) {
 .content-inner {
   max-width: 1480px;
   margin: 0 auto;
+}
+
+.nav-badge {
+  margin-left: auto;
+  margin-right: 4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 </style>

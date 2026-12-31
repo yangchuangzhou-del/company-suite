@@ -40,8 +40,7 @@ CREATE TABLE `jsh_account`  (
 -- ----------------------------
 -- Records of jsh_account
 -- ----------------------------
-INSERT INTO `jsh_account` VALUES (17, '账户1', 'zzz111', 100.000000, 829.000000, 'aabb', b'1', NULL, b'1', 63, '0');
-INSERT INTO `jsh_account` VALUES (18, '账户2', '1234131324', 200.000000, -1681.000000, 'bbbb', b'1', NULL, b'0', 63, '0');
+INSERT INTO `jsh_account` VALUES (17, '默认资金账户', '000001', 0.000000, 0.000000, '系统初始化默认账户，请由财务维护真实期初余额', b'1', NULL, b'1', 63, '0');
 
 -- ----------------------------
 -- Table structure for jsh_account_head

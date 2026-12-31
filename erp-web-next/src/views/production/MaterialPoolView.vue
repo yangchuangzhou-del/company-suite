@@ -3,9 +3,13 @@
     <div class="page-header">
       <div class="page-title-group">
         <h2 class="page-title">物料中心</h2>
-        <p class="page-subtitle">维护物料核定单价、供应商报价与独立最小采购包装（MPQ）；仓库与货架由「仓库管理」统一维护</p>
+        <p class="page-subtitle">维护物料核定单价、供应商报价与独立最小采购包装（MPQ）</p>
       </div>
-      <el-button @click="loadMaterials">刷新列表</el-button>
+      <div class="filter-right">
+        <ValiditySelect v-model="validity" @change="loadMaterials" />
+        <el-button @click="loadMaterials">刷新列表</el-button>
+        <el-button type="primary" @click="openCreateMaterial">新增物料</el-button>
+      </div>
     </div>
 
     <div class="split-grid">
@@ -14,7 +18,7 @@
         <div class="filter-bar" style="margin-bottom: 12px;">
           <el-input
             v-model="query"
-            placeholder="搜名称 / 规格 / 供应商 / 货架位"
+            placeholder="搜名称 / 规格 / 供应商"
             clearable
             style="width: 100%;"
             @keyup.enter="loadMaterials"
@@ -30,31 +34,49 @@
           highlight-current-row
           @row-click="(r) => loadDetail(r.id)"
         >
-          <el-table-column type="index" label="#" width="44" align="center" />
-          <el-table-column label="规格 / 名称" min-width="170">
+          <el-table-column type="index" label="#" width="42" align="center" />
+          <el-table-column label="规格 / 名称" min-width="155">
             <template #default="{ row }">
-              <div style="font-weight: 500; color: #18181b;">{{ row.spec || row.part_name || '-' }}</div>
-              <div style="display: flex; align-items: center; gap: 6px; margin-top: 2px;">
+              <div style="font-weight: 500; color: #18181b;">
+                {{ row.spec || row.part_name || '-' }}
+                <span v-if="isRowInvalid(row)" class="status-pill" style="margin-left: 6px;"><span class="status-dot danger" />已失效</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px; margin-top: 2px; flex-wrap: wrap;">
                 <span v-if="row.part_name && row.spec && row.part_name !== row.spec" style="font-size: 11px; color: #71717a;">{{ row.part_name }}</span>
                 <span v-if="Number(row.pack_qty || 1) > 1" class="mono-tag">
-                  {{ Number(row.pack_qty) }}{{ row.unit || 'PCS' }}/{{ row.pack_unit || '盘' }}
+                  1{{ row.pack_unit || '盘' }}={{ Number(row.pack_qty) }}{{ row.unit || 'PCS' }}
                 </span>
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="shelf_position" label="货架(只读)" width="96" show-overflow-tooltip>
+          <el-table-column label="默认供应商" width="110" show-overflow-tooltip>
             <template #default="{ row }">
-              <span v-if="row.shelf_position" class="mono-tag">{{ row.shelf_position }}</span>
-              <span v-else style="color: #d4d4d8;">-</span>
+              <span>{{ row.default_supplier || row.preferred_supplier || '-' }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="库存" width="76" align="right">
+          <el-table-column label="单价 / 最低价" width="128" align="right">
             <template #default="{ row }">
-              <span style="font-weight: 600;">{{ fmtNum(row.factory_stock) }}</span>
+              <div class="tabular-nums">¥{{ fmtMoney(row.std_price, 6) }}</div>
+              <el-tooltip
+                v-if="Number(row.best_price || 0) > 0 && Number(row.std_price || 0) > Number(row.best_price || 0) + 1e-6"
+                :content="`更低有效报价（${row.best_supplier || '其它供应商'}）`"
+                placement="top"
+              >
+                <div class="tabular-nums" style="font-size: 11px; color: #15803d; font-weight: 600;">
+                  ↓ ¥{{ fmtMoney(row.best_price, 6) }}
+                </div>
+              </el-tooltip>
             </template>
           </el-table-column>
-          <el-table-column label="单价" width="96" align="right">
-            <template #default="{ row }">¥{{ fmtMoney(row.std_price, 6) }}</template>
+          <el-table-column label="操作" width="64" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-popconfirm v-if="!isRowInvalid(row)" title="确认将该物料置为失效吗？" @confirm="invalidateMaterial(row.id)">
+                <template #reference>
+                  <el-button link type="danger" size="small" @click.stop>失效</el-button>
+                </template>
+              </el-popconfirm>
+              <span v-else style="color: #a1a1aa; font-size: 11px;">已失效</span>
+            </template>
           </el-table-column>
         </el-table>
       </div>
@@ -67,39 +89,36 @@
               <div style="font-size: 15px; font-weight: 600; color: #18181b;">
                 {{ activeDetail.material.spec || activeDetail.material.part_name }}
               </div>
-              <div style="font-size: 12px; color: #71717a; margin-top: 2px;">
-                全厂库存 <b style="color: #18181b;">{{ fmtNum(activeDetail.material.factory_stock) }}</b> {{ activeDetail.material.unit || 'PCS' }}
-                · 当前货架(只读)：{{ activeDetail.material.shelf_position || '未上架（由仓管维护）' }}
+              <div v-if="activeDetail.material.part_name && activeDetail.material.spec && activeDetail.material.part_name !== activeDetail.material.spec" style="font-size: 12px; color: #71717a; margin-top: 2px;">
+                {{ activeDetail.material.part_name }}
               </div>
             </div>
-            <el-button type="primary" size="small" :loading="savingMeta" @click="saveMeta">
-              保存{{ (activeDetail.used_in_boms || []).length ? `并同步 BOM (${activeDetail.used_in_boms.length})` : '' }}
-            </el-button>
           </div>
 
           <div class="meta-grid">
             <div class="meta-field">
-              <label>核定单价 (¥)</label>
-              <el-input-number v-model="metaForm.std_price" :min="0" :step="0.01" :precision="6" :controls="false" style="width: 100%;" />
+              <label>核定单价 (¥/{{ metaForm.unit || 'PCS' }})</label>
+              <div class="meta-readonly-val tabular-nums">¥{{ fmtMoney(metaForm.std_price, 6) }}</div>
             </div>
             <div class="meta-field">
               <label>默认供应商</label>
-              <el-input v-model="metaForm.default_supplier" placeholder="供应商名称" />
+              <div class="meta-readonly-val">{{ metaForm.default_supplier || '-' }}</div>
             </div>
             <div class="meta-field">
-              <label>基本单位</label>
-              <el-input v-model="metaForm.unit" placeholder="PCS" />
+              <label>物料最小基本单位</label>
+              <div class="meta-readonly-val">{{ metaForm.unit || 'PCS' }}</div>
             </div>
             <div class="meta-field">
-              <label>最小包装 (MPQ)</label>
-              <el-input-number v-model="metaForm.pack_qty" :min="1" :precision="0" :controls="false" style="width: 100%;" />
+              <label>供应商最小购买单位</label>
+              <div class="meta-readonly-val">{{ metaForm.pack_unit || '盘' }}</div>
             </div>
             <div class="meta-field">
-              <label>包装单位</label>
-              <el-select v-model="metaForm.pack_unit" style="width: 100%;">
-                <el-option v-for="u in packUnits" :key="u" :label="u" :value="u" />
-              </el-select>
+              <label>每{{ metaForm.pack_unit || '盘' }}含{{ metaForm.unit || 'PCS' }}数 (n)</label>
+              <div class="meta-readonly-val tabular-nums">{{ Number(metaForm.pack_qty || 1) }}</div>
             </div>
+          </div>
+          <div style="font-size: 12px; color: #52525b; margin-top: 8px; padding: 6px 10px; background: #fafafa; border: 1px solid #ececee; border-radius: 6px;">
+            换算关系：<b>1 {{ metaForm.pack_unit || '盘' }}</b>（供应商最小购买单位） = <b>{{ Number(metaForm.pack_qty || 1) }} {{ metaForm.unit || 'PCS' }}</b>（当前物料最小基本单位）
           </div>
 
           <el-tabs v-model="activeTab" style="margin-top: 16px;">
@@ -113,38 +132,43 @@
               <div v-if="showQuoteForm" class="quote-editor">
                 <div class="quote-grid">
                   <div class="meta-field">
-                    <label>供应商 *</label>
-                    <el-input v-model="quoteForm.supplier_name" placeholder="供应商名称" size="small" />
+                    <div style="display: flex; align-items: center; justify-content: space-between;">
+                      <label>供应商 *</label>
+                      <button type="button" class="inline-add-sup" @click="openQuickSupplier('quote')">+ 新增</button>
+                    </div>
+                    <el-select v-model="quoteForm.supplier_name" size="small" filterable allow-create default-first-option clearable placeholder="选择或输入供应商" style="width: 100%;">
+                      <el-option v-for="s in supplierOptions" :key="s.id" :label="s.supplier" :value="s.supplier" />
+                    </el-select>
                   </div>
                   <div class="meta-field">
                     <label>品牌</label>
                     <el-input v-model="quoteForm.brand" placeholder="选填" size="small" />
                   </div>
                   <div class="meta-field">
-                    <label>含税单价 (¥) *</label>
+                    <label>含税单价 (¥/{{ activeDetail.material.unit || 'PCS' }}) *</label>
                     <el-input-number v-model="quoteForm.raw_price" :min="0" :precision="6" :controls="false" size="small" style="width: 100%;" />
                   </div>
                   <div class="meta-field">
-                    <label>最小包装 (MPQ)</label>
-                    <el-input-number v-model="quoteForm.pack_qty" :min="1" :precision="0" :controls="false" size="small" style="width: 100%;" />
-                  </div>
-                  <div class="meta-field">
-                    <label>包装单位</label>
+                    <label>供应商最小购买单位</label>
                     <el-select v-model="quoteForm.pack_unit" size="small" style="width: 100%;">
                       <el-option v-for="u in packUnits" :key="u" :label="u" :value="u" />
                     </el-select>
+                  </div>
+                  <div class="meta-field">
+                    <label>每{{ quoteForm.pack_unit || '盘' }}含{{ activeDetail.material.unit || 'PCS' }}数</label>
+                    <el-input-number v-model="quoteForm.pack_qty" :min="1" :precision="0" :controls="false" size="small" style="width: 100%;" />
                   </div>
                   <div class="meta-field">
                     <label>起订量 (MOQ)</label>
                     <el-input-number v-model="quoteForm.moq" :min="1" :precision="0" :controls="false" size="small" style="width: 100%;" />
                   </div>
                 </div>
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
-                  <el-checkbox v-model="quoteForm.is_preferred">设为首选供应商并同步核定单价与 MPQ</el-checkbox>
-                  <div style="display: flex; gap: 8px;">
-                    <el-button size="small" @click="resetQuoteForm">取消</el-button>
-                    <el-button type="primary" size="small" :loading="savingQuote" @click="saveQuote">保存报价</el-button>
-                  </div>
+                <div style="font-size: 12px; color: #52525b; margin-top: 8px;">
+                  采购换算：<b>1 {{ quoteForm.pack_unit || '盘' }} = {{ Number(quoteForm.pack_qty || 1) }} {{ activeDetail.material.unit || 'PCS' }}</b>
+                </div>
+                <div style="display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 10px;">
+                  <el-button size="small" @click="resetQuoteForm">取消</el-button>
+                  <el-button type="primary" size="small" :loading="savingQuote" @click="saveQuote">保存报价</el-button>
                 </div>
               </div>
 
@@ -153,7 +177,7 @@
                   <template #default="{ row }">
                     <div style="font-weight: 500;">
                       {{ row.supplier_name || '-' }}
-                      <span v-if="row.is_preferred" class="mono-tag" style="margin-left: 6px; background: #18181b; color: #fff; border-color: #18181b;">首选</span>
+                      <span v-if="row.is_preferred" class="mono-tag" style="margin-left: 6px; background: #18181b; color: #fff; border-color: #18181b;">默认</span>
                     </div>
                     <div v-if="row.brand" style="font-size: 11px; color: #71717a;">{{ row.brand }}</div>
                   </template>
@@ -161,17 +185,16 @@
                 <el-table-column label="含税单价" width="110" align="right">
                   <template #default="{ row }"><b>¥{{ fmtMoney(row.effective_unit_price, 6) }}</b></template>
                 </el-table-column>
-                <el-table-column label="最小包装(MPQ)" width="115" align="center">
+                <el-table-column label="供应商最小购买换算" width="145" align="center">
                   <template #default="{ row }">
-                    <span v-if="Number(row.pack_qty || 1) > 1" class="mono-tag">
-                      {{ Number(row.pack_qty) }}/{{ row.pack_unit || '盘' }}
+                    <span class="mono-tag">
+                      1{{ row.pack_unit || '盘' }} = {{ Math.round(Number(row.pack_qty || 1)) }}{{ activeDetail.material.unit || 'PCS' }}
                     </span>
-                    <span v-else style="color: #a1a1aa;">1/{{ activeDetail.material.unit || 'PCS' }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="130" align="center">
+                <el-table-column label="操作" width="136" align="center">
                   <template #default="{ row }">
-                    <el-button v-if="!row.is_preferred" link size="small" @click="setPreferred(row)">设为首选</el-button>
+                    <el-button v-if="!row.is_preferred" link size="small" @click="setDefaultSupplier(row)">设为默认</el-button>
                     <el-button link size="small" @click="editQuote(row)">改</el-button>
                     <el-popconfirm title="确认删除此条报价？" @confirm="deleteQuote(row.id)">
                       <template #reference>
@@ -205,19 +228,72 @@
               </el-table>
             </el-tab-pane>
           </el-tabs>
+          <AuditMetaBar :record="activeDetail.material" />
         </template>
         <el-empty v-else description="请从左侧选择一条物料查看详情与供应商 MPQ 报价" />
       </div>
     </div>
+
+    <!-- 新增物料弹窗 -->
+    <el-dialog v-model="createMatVisible" title="新增物料主档" width="520px">
+      <el-form label-width="105px">
+        <el-form-item label="物料名称 *"><el-input v-model="createMatForm.part_name" placeholder="如：贴片电阻 / 传感器" /></el-form-item>
+        <el-form-item label="规格型号 *"><el-input v-model="createMatForm.spec" placeholder="如：10K 1% R0402" /></el-form-item>
+        <el-form-item label="封装 / 品牌">
+          <div style="display: flex; gap: 8px; width: 100%;">
+            <el-input v-model="createMatForm.footprint" placeholder="封装（选填）" />
+            <el-input v-model="createMatForm.brand" placeholder="品牌（选填）" />
+          </div>
+        </el-form-item>
+        <el-form-item label="基本单位 / MPQ">
+          <div style="display: flex; gap: 8px; width: 100%;">
+            <el-input v-model="createMatForm.unit" placeholder="PCS" style="width: 90px;" />
+            <el-input-number v-model="createMatForm.pack_qty" :min="1" :precision="0" :controls="false" placeholder="最小包装量" style="flex: 1;" />
+            <el-select v-model="createMatForm.pack_unit" style="width: 85px;">
+              <el-option v-for="u in packUnits" :key="u" :label="u" :value="u" />
+            </el-select>
+          </div>
+        </el-form-item>
+        <el-form-item label="核定单价 (¥)"><el-input-number v-model="createMatForm.std_price" :min="0" :precision="6" :controls="false" style="width: 100%;" /></el-form-item>
+        <el-form-item label="默认供应商"><el-input v-model="createMatForm.default_supplier" placeholder="选填" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="createMatVisible = false">取消</el-button>
+        <el-button type="primary" :loading="creatingMat" @click="submitCreateMaterial">确认新增</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 快速新增供应商弹窗 -->
+    <el-dialog v-model="quickSupVisible" title="快速新增供应商" width="440px" append-to-body>
+      <el-form label-width="104px">
+        <el-form-item label="供应商名称" required>
+          <el-input v-model="quickSupForm.supplier" placeholder="如：立创商城 / 深圳晶芯电子" @keyup.enter="submitQuickSupplier" />
+        </el-form-item>
+        <el-form-item label="联系人">
+          <el-input v-model="quickSupForm.contacts" placeholder="选填" />
+        </el-form-item>
+        <el-form-item label="联系电话">
+          <el-input v-model="quickSupForm.telephone" placeholder="选填" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="quickSupVisible = false">取消</el-button>
+        <el-button type="primary" :loading="quickSupSaving" @click="submitQuickSupplier">保存并选用</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { apiHttp, fmtMoney, fmtNum } from '@/api/http'
+import { apiHttp, fmtMoney } from '@/api/http'
+import { isRowInvalid } from '@/api/erpList'
+import ValiditySelect from '@/components/ValiditySelect.vue'
+import AuditMetaBar from '@/components/AuditMetaBar.vue'
 
 const packUnits = ['盘', '盒', '卷', '袋', '箱', '个']
+const validity = ref('0')
 const listLoading = ref(false)
 const detailLoading = ref(false)
 const savingMeta = ref(false)
@@ -225,10 +301,56 @@ const savingQuote = ref(false)
 
 const query = ref('')
 const materials = ref([])
+const supplierOptions = ref([])
 const activeDetail = ref(null)
 const activeTab = ref('quotes')
 const showQuoteForm = ref(false)
 let origPrice = 0
+
+const createMatVisible = ref(false)
+const creatingMat = ref(false)
+const createMatForm = reactive({
+  part_name: '',
+  spec: '',
+  footprint: '',
+  brand: '',
+  unit: 'PCS',
+  pack_qty: 1,
+  pack_unit: '盘',
+  std_price: 0,
+  default_supplier: ''
+})
+
+function openCreateMaterial() {
+  createMatForm.part_name = ''
+  createMatForm.spec = ''
+  createMatForm.footprint = ''
+  createMatForm.brand = ''
+  createMatForm.unit = 'PCS'
+  createMatForm.pack_qty = 1
+  createMatForm.pack_unit = '盘'
+  createMatForm.std_price = 0
+  createMatForm.default_supplier = ''
+  createMatVisible.value = true
+}
+
+async function submitCreateMaterial() {
+  if (!createMatForm.part_name.trim() && !createMatForm.spec.trim()) {
+    return ElMessage.warning('请填写物料名称或规格型号')
+  }
+  creatingMat.value = true
+  try {
+    const res = await apiHttp.post('/erp-bom/master-materials', { ...createMatForm })
+    ElMessage.success('已新增物料主档')
+    createMatVisible.value = false
+    await loadMaterials()
+    if (res?.material?.id) await loadDetail(res.material.id)
+  } catch (e) {
+    ElMessage.error(e.message || '新增物料失败')
+  } finally {
+    creatingMat.value = false
+  }
+}
 
 const metaForm = reactive({
   std_price: 0,
@@ -246,14 +368,61 @@ const quoteForm = reactive({
   pack_qty: 1,
   pack_unit: '盘',
   moq: 1,
-  tax_included: true,
-  is_preferred: false
+  tax_included: true
 })
+
+const quickSupVisible = ref(false)
+const quickSupSaving = ref(false)
+const quickSupTarget = ref('quote')
+const quickSupForm = reactive({ supplier: '', contacts: '', telephone: '' })
+
+function openQuickSupplier(target = 'quote') {
+  quickSupTarget.value = target
+  quickSupForm.supplier = ''
+  quickSupForm.contacts = ''
+  quickSupForm.telephone = ''
+  quickSupVisible.value = true
+}
+
+async function loadSuppliers() {
+  try {
+    const r = await apiHttp.get('/erp-bom/suppliers')
+    supplierOptions.value = r?.items || []
+  } catch {
+    // ignore
+  }
+}
+
+async function submitQuickSupplier() {
+  const name = quickSupForm.supplier.trim()
+  if (!name) return ElMessage.warning('请填写供应商名称')
+  quickSupSaving.value = true
+  try {
+    await apiHttp.post('/erp-v2/partners', {
+      supplier: name,
+      partner_role: '供应商',
+      contacts: quickSupForm.contacts.trim(),
+      telephone: quickSupForm.telephone.trim()
+    })
+    await loadSuppliers()
+    if (quickSupTarget.value === 'meta') {
+      metaForm.default_supplier = name
+    } else {
+      quoteForm.supplier_name = name
+    }
+    ElMessage.success(`已新增供应商「${name}」并自动选中`)
+    quickSupVisible.value = false
+  } catch (e) {
+    ElMessage.error(e.message || '新增供应商失败')
+  } finally {
+    quickSupSaving.value = false
+  }
+}
 
 async function loadMaterials() {
   listLoading.value = true
   try {
-    const res = await apiHttp.get('/erp-bom/master-materials', { params: { q: query.value || '' } })
+    const res = await apiHttp.get('/erp-bom/master-materials', { params: { q: query.value || '', is_valid: validity.value } })
     materials.value = res?.items || []
     if (!activeDetail.value && materials.value.length > 0) {
       loadDetail(materials.value[0].id)
@@ -330,7 +499,6 @@ function resetQuoteForm() {
   quoteForm.pack_unit = '盘'
   quoteForm.moq = 1
   quoteForm.tax_included = true
-  quoteForm.is_preferred = false
   showQuoteForm.value = false
 }
 
@@ -343,13 +511,15 @@ function editQuote(q) {
   quoteForm.pack_unit = q.pack_unit || '盘'
   quoteForm.moq = Math.max(1, Math.round(Number(q.moq || 1)))
   quoteForm.tax_included = Boolean(q.tax_included ?? true)
-  quoteForm.is_preferred = Boolean(q.is_preferred)
   showQuoteForm.value = true
 }
 
 async function saveQuote() {
   if (!activeDetail.value || !quoteForm.supplier_name.trim()) {
     return ElMessage.warning('请填写供应商名称')
+  }
+  if (!quoteForm.raw_price || Number(quoteForm.raw_price) <= 0) {
+    return ElMessage.warning('含税单价必须大于 0')
   }
   const mid = activeDetail.value.material.id
   savingQuote.value = true
@@ -366,15 +536,16 @@ async function saveQuote() {
   }
 }
 
-async function setPreferred(q) {
+async function setDefaultSupplier(q) {
+  if (!activeDetail.value) return
   const mid = activeDetail.value.material.id
   try {
     await apiHttp.post(`/erp-bom/master-materials/${mid}/quotes`, { ...q, is_preferred: true })
-    ElMessage.success('已设为首选供应商并同步核定单价与最小包装')
+    ElMessage.success(`已将「${q.supplier_name}」设为默认供应商，并同步核定单价与最小包装`)
     await loadDetail(mid)
     await loadMaterials()
   } catch (e) {
-    ElMessage.error(e.message || '切换失败')
+    ElMessage.error(e.message || '设置默认供应商失败')
   }
 }
 
@@ -389,7 +560,21 @@ async function deleteQuote(qid) {
   }
 }
 
-onMounted(loadMaterials)
+async function invalidateMaterial(id) {
+  try {
+    await apiHttp.delete(`/erp-bom/master-materials/${id}`)
+    ElMessage.success('物料已置为失效')
+    if (activeDetail.value?.material?.id === id) activeDetail.value = null
+    await loadMaterials()
+  } catch (e) {
+    ElMessage.error(e.message || '失效操作失败')
+  }
+}
+
+onMounted(() => {
+  loadMaterials()
+  loadSuppliers()
+})
 </script>
 
 <style scoped>
@@ -444,6 +629,16 @@ onMounted(loadMaterials)
   color: #71717a;
 }
 
+.meta-readonly-val {
+  font-size: 14px;
+  font-weight: 600;
+  color: #18181b;
+  padding: 4px 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .quote-editor {
   padding: 12px;
   background: #fafafa;
@@ -456,5 +651,19 @@ onMounted(loadMaterials)
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+}
+
+.inline-add-sup {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 11px;
+  color: #18181b;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.inline-add-sup:hover {
+  text-decoration: underline;
 }
 </style>
